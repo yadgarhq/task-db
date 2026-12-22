@@ -43,6 +43,7 @@ fn all() -> Vec<Migration> {
         task_write_request_fingerprint(),
         task_title_at_most_128(),
         task_write_caller_fingerprint(),
+        task_project_is_id(),
     ]
 }
 
@@ -84,8 +85,8 @@ fn task_title_at_most_128() -> Migration {
 /// global: two projects both having task 1 is correct, and the UNIQUE is on the
 /// pair.
 ///
-/// `project_id` is a hierarchical path (D53) matched by PREFIX, so it is indexed
-/// for range scans rather than equality alone.
+/// `project_id` was a hierarchical path (D53) matched by PREFIX when this ran.
+/// Migration 9 makes it the project URN, matched by equality or set.
 fn create_task() -> Migration {
     Migration {
         version: 1,
@@ -261,5 +262,40 @@ fn task_write_caller_fingerprint() -> Migration {
         sql: "ALTER TABLE task_write
                 ADD COLUMN caller_fingerprint BINARY(32) NULL DEFAULT NULL"
             .into(),
+    }
+}
+
+/// The constraints migration 9 adds. Named so a test and an operator can match
+/// the refusal on them.
+pub(crate) const TASK_PROJECT_CHECK: &str = "ck_task_project_id";
+pub(crate) const COUNTER_PROJECT_CHECK: &str = "ck_task_counter_project_id";
+
+/// `task.project_id` and `task_counter.project_id` hold the project URN
+/// `yadgar:project:<uuid>` (ADR-1781), never a name. Names live in project-db;
+/// the gateway resolves one to an id and stamps the id into the scope.
+///
+/// **THE ID GATE, in the shape of migration 7.** `ADD CONSTRAINT ... CHECK`
+/// validates the rows already stored and FAILS the migration while any row
+/// holds a name, so boot refuses and the store does not serve. That refusal is
+/// the proof that the cut-over SQL rewrote every row first. `task_write` gets
+/// no CHECK: the cut-over rewrites or deletes its rows, and a refused scope
+/// may be empty.
+///
+/// **`IF NOT EXISTS` ON BOTH, BECAUSE DDL IS NOT TRANSACTIONAL.** When only
+/// `task_counter` refuses, `task`'s constraint is already in place and the
+/// ledger still says 8. Without `IF NOT EXISTS`, the next boot after the rows
+/// are rewritten would fail on a duplicate constraint name instead of applying.
+fn task_project_is_id() -> Migration {
+    Migration {
+        version: 9,
+        name: "task_project_is_id".into(),
+        sql: format!(
+            "ALTER TABLE task
+               ADD CONSTRAINT IF NOT EXISTS {TASK_PROJECT_CHECK}
+               CHECK (project_id LIKE 'yadgar:project:%');
+             ALTER TABLE task_counter
+               ADD CONSTRAINT IF NOT EXISTS {COUNTER_PROJECT_CHECK}
+               CHECK (project_id LIKE 'yadgar:project:%')"
+        ),
     }
 }

@@ -309,7 +309,7 @@ async fn migration_8_adds_a_null_caller_fingerprint_to_every_existing_claim() {
         .expect("seed a claim the build at migration 7 wrote");
     }
 
-    assert_eq!(w.migrate_to_head().await, 8);
+    assert_eq!(w.migrate_to_head().await, 9);
 
     for k in ["k-old", "k-older"] {
         assert_eq!(w.stored_caller_fingerprint(P_A, U1, k).await, None, "{k}");

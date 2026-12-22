@@ -22,10 +22,46 @@ pub use status::internal;
 /// The gateway attests scope from credentials; it is never supplied by the
 /// caller (D12). An absent scope is a programming error upstream, not a
 /// permissive default — so it is refused rather than treated as "everything".
+///
+/// The read set is checked here too, because every RPC calls this before it
+/// touches the pool: a malformed set is refused before any query runs.
 pub fn scope_of(scope: &Option<Scope>) -> Result<&Scope, Status> {
-    scope
-        .as_ref()
-        .ok_or_else(|| Status::invalid_argument("scope is required and is attested by the gateway"))
+    let scope = scope.as_ref().ok_or_else(|| {
+        Status::invalid_argument("scope is required and is attested by the gateway")
+    })?;
+    read_set_of(scope)?;
+    Ok(scope)
+}
+
+/// The most project ids one read set may hold (`Scope.project_ids`, OQ1). A
+/// contract bound, stated by this store as the proto allows; the estate holds
+/// about 38 projects.
+const MAX_PROJECT_IDS: usize = 1024;
+
+/// The projects a READ matches (OQ1): `scope.project_ids`, or
+/// `{scope.project_id}` when the set is empty.
+///
+/// The gateway expands a parent name into this set; this store never expands
+/// anything. A set that does not hold `scope.project_id` is malformed, and one
+/// over [`MAX_PROJECT_IDS`] is refused naming its count.
+fn read_set_of(scope: &Scope) -> Result<Vec<String>, Status> {
+    let set = &scope.project_ids;
+    if set.is_empty() {
+        return Ok(vec![scope.project_id.clone()]);
+    }
+    if set.len() > MAX_PROJECT_IDS {
+        return Err(Status::invalid_argument(format!(
+            "scope.project_ids holds {} ids; at most {MAX_PROJECT_IDS} are allowed",
+            set.len()
+        )));
+    }
+    if !set.contains(&scope.project_id) {
+        return Err(Status::invalid_argument(
+            "scope.project_ids does not hold scope.project_id; the read set must contain \
+             the resolved project",
+        ));
+    }
+    Ok(set.clone())
 }
 
 /// Copy the scope fields a record needs, before the request is consumed.
@@ -42,51 +78,17 @@ pub fn tel_scope(scope: &Option<Scope>) -> yadgar_telemetry::observe::Scope {
     }
 }
 
-/// Neutralise the LIKE metacharacters in a value that is about to become part of
-/// a pattern.
-///
-/// A bound parameter stops SQL injection; it does NOT stop PATTERN injection,
-/// and a project id is caller data reaching a pattern language. `_` matches any
-/// single character, so an unescaped `acme_team/%` also matches
-/// `acmeXteam/secret` — a project nobody granted. `%` is the same hole at its
-/// widest: a caller scoped to `%` is handed the table.
-///
-/// The backslash goes FIRST. Escaping it after the others would escape the
-/// escapes.
-fn like_escape(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 8);
-    for c in value.chars() {
-        if matches!(c, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// D53: a project id is a hierarchical path and matches its own subtree, so a
-/// query at "quinyx/qwfm" reaches "quinyx/qwfm/forecast". Equality would silently
-/// return nothing for a caller scoped to an ancestor.
-///
-/// The `/%` is appended AFTER escaping, so the wildcard this pattern is supposed
-/// to have survives while the ones the caller smuggled in do not.
-pub fn subtree(project_id: &str) -> String {
-    format!("{}/%", like_escape(project_id))
-}
-
-/// Spelled out rather than left to MariaDB's default, which `NO_BACKSLASH_ESCAPES`
-/// changes underneath a statement that assumed it.
-const ESCAPE: &str = r"ESCAPE '\\'";
-
 /// What one caller can reach, on both axes.
 ///
 /// Scoping is TWO-DIMENSIONAL and the axes are independent (D53): visibility
-/// says WHO may see a record, project depth says WHERE it lives, and a record
+/// says WHO may see a record, the project says WHERE it lives, and a record
 /// has to pass on both. Collapsing them into one ladder is the plausible-looking
 /// mistake, so they are two predicates joined by AND and never one.
 pub struct Reach {
     project: String,
-    subtree: String,
+    /// The projects [`Reach::within`] matches: the read set for a read,
+    /// `{project}` alone for a write.
+    projects: Vec<String>,
     user: String,
     teams: Vec<String>,
     /// ADR-0522's setting, carried UNRESOLVED. The answer depends on the team
@@ -96,10 +98,26 @@ pub struct Reach {
 }
 
 impl Reach {
+    /// The reach of a WRITE: `scope.project_id` only, whatever the read set
+    /// holds. `Scope.project_ids` is a read set, and a write targets
+    /// `project_id` alone, so an edit or a delete never reaches another
+    /// project in the set.
     pub fn of(scope: &Scope) -> Self {
+        Self::over(scope, vec![scope.project_id.clone()])
+    }
+
+    /// The reach of a READ: every project in the read set (OQ1).
+    ///
+    /// Fallible for a scope that did not pass through [`scope_of`]; every RPC
+    /// calls that first, so the refusal here is a second line, not the first.
+    pub fn read(scope: &Scope) -> Result<Self, Status> {
+        Ok(Self::over(scope, read_set_of(scope)?))
+    }
+
+    fn over(scope: &Scope, projects: Vec<String>) -> Self {
         Self {
             project: scope.project_id.clone(),
-            subtree: subtree(&scope.project_id),
+            projects,
             user: scope.user_id.clone(),
             teams: scope.team_ids.clone(),
             setting: scope.owner_reads_own_record.clone(),
@@ -144,8 +162,13 @@ impl Reach {
     /// which is already narrower than the ladder — and ANDing the ladder on top
     /// would lock an owner out of their own record the day they leave the team
     /// it is shared with.
+    ///
+    /// A project id is a URN (ADR-1781), matched by set membership and never as
+    /// a pattern: the hierarchy lives in the names, and the gateway turns it
+    /// into the set (OQ1). One hole per project; the set is never empty.
     pub fn within(&self) -> String {
-        format!("(project_id = ? OR project_id LIKE ? {ESCAPE})")
+        let holes = vec!["?"; self.projects.len()].join(", ");
+        format!("project_id IN ({holes})")
     }
 
     /// The D12 ladder: PRIVATE is the owner's, TEAM is the named team's, ORG is
@@ -162,8 +185,8 @@ impl Reach {
     /// still pins it as refused.
     ///
     /// The visibility axis ALONE, for the one statement that pins the project
-    /// by equality rather than by subtree: a `number` is unique within its own
-    /// project, and matching the subtree there would let an ancestor scope find
+    /// by equality rather than by the read set: a `number` is unique within its
+    /// own project, and matching the set there would let an ancestor scope find
     /// several different tasks numbered 1 and return whichever came first.
     pub fn visible(&self) -> String {
         let (team, org) = (Visibility::Team as i8, Visibility::Org as i8);
@@ -261,7 +284,11 @@ impl Reach {
         &'q self,
         query: Query<'q, MySql, MySqlArguments>,
     ) -> Query<'q, MySql, MySqlArguments> {
-        query.bind(&self.project).bind(&self.subtree)
+        let mut query = query;
+        for project in &self.projects {
+            query = query.bind(project);
+        }
+        query
     }
 
     /// The parameters of [`Reach::visible`], in the same order.

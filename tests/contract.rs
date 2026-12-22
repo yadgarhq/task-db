@@ -6,7 +6,7 @@
 
 mod support;
 
-use support::{World, P_A, U1, U2};
+use support::{project, World, P_A, P_B, U1, U2};
 use tonic::Request;
 use yadgar_task_db::pb::yadgar::common::v1::{Meta, Visibility};
 use yadgar_task_db::pb::yadgar::task::v1::task_db_service_server::TaskDbService as _;
@@ -24,23 +24,23 @@ fn new_task(title: &str) -> Task {
 #[tokio::test]
 async fn numbers_are_per_project_and_start_at_one() {
     let w = World::fresh("td_number").await;
-    for (project, expected) in [("acme/a", 1), ("acme/a", 2), ("acme/b", 1)] {
+    for (project, expected) in [(P_A, 1), (P_A, 2), (P_B, 1)] {
         let r = w.try_create(project, U1, "t").await.expect("create");
         assert_eq!(r.number, expected, "number is per-project, not global");
     }
 }
 
-/// D53: a project id is a hierarchical path, so an ancestor scope reaches its
-/// descendants. Equality matching would return nothing here and look like an
-/// empty store rather than a scoping bug.
+/// A project id is a URN matched by equality, never as a prefix (ADR-1781).
+/// D53's subtree read is gone from this store: the gateway expands a parent
+/// name into `scope.project_ids`, and `tests/scope.rs` holds that set. A row
+/// whose id merely STARTS with the caller's id is another project.
 #[tokio::test]
-async fn an_ancestor_scope_sees_descendant_tasks() {
+async fn a_scope_does_not_reach_a_project_whose_id_extends_its_own() {
     let w = World::fresh("td_scope").await;
-    w.create("acme/qwfm/forecast", U1, "deep").await;
-    assert_eq!(
-        w.list("acme/qwfm", U1).await.len(),
-        1,
-        "ancestor must reach the subtree"
+    w.create(&format!("{P_A}/forecast"), U1, "deep").await;
+    assert!(
+        w.list(P_A, U1).await.is_empty(),
+        "a project id is not a prefix: P_A reached P_A/forecast"
     );
 }
 
@@ -50,7 +50,7 @@ async fn another_project_cannot_read_the_task() {
     let id = w.create(P_A, U1, "secret").await;
 
     let err = w
-        .read("other/z", U1, &id)
+        .read(&project("other-z"), U1, &id)
         .await
         .expect_err("a foreign project must not read this task");
     assert_eq!(err.code(), tonic::Code::NotFound);

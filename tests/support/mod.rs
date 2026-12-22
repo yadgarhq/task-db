@@ -17,10 +17,18 @@ use yadgar_task_db::pb::yadgar::task::v1::task_db_service_server::TaskDbService 
 use yadgar_task_db::pb::yadgar::task::v1::*;
 use yadgar_task_db::{schema, service::TaskDb};
 
-/// Two projects. Siblings, so neither is an ancestor of the other and the
-/// subtree axis cannot quietly carry a test that is really about visibility.
-pub const P_A: &str = "acme/a";
-pub const P_B: &str = "acme/b";
+/// Two projects, as the project ids the gateway stamps (ADR-1781), never as
+/// names: migration 9 refuses a `project_id` that is not a `yadgar:project:`
+/// id. Neither is in the other's read set unless a test puts it there, so the
+/// project axis cannot quietly carry a test that is really about visibility.
+pub const P_A: &str = "yadgar:project:0192a000-0000-7000-8000-00000000000a";
+pub const P_B: &str = "yadgar:project:0192a000-0000-7000-8000-00000000000b";
+
+/// An id-shaped project id for a test that needs more than two. `label` makes
+/// it unique; it is not a UUID, and migration 9 asks only for the prefix.
+pub fn project(label: &str) -> String {
+    format!("yadgar:project:{label}")
+}
 
 /// Three users, and the third is load-bearing. A TEAM record owned by the user
 /// doing the querying would let an accidental `OR owner_user_id = ?` arm make
@@ -324,7 +332,18 @@ impl World {
             instance_id: "i-1".into(),
             request_id: "r-1".into(),
             owner_reads_own_record,
+            project_ids: Vec::new(),
         })
+    }
+
+    /// The scope a gateway sends for a READ over a set of projects (OQ1):
+    /// `project` is the resolved id and `set` the ids it expanded to.
+    pub fn scope_over(&self, project: &str, set: &[&str], user: &str) -> Option<Scope> {
+        let mut scope = self.scope(project, user);
+        if let Some(s) = scope.as_mut() {
+            s.project_ids = set.iter().map(|p| (*p).to_string()).collect();
+        }
+        scope
     }
 
     pub async fn try_create(

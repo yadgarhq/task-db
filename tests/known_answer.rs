@@ -63,7 +63,7 @@ fn hex(bytes: &[u8]) -> String {
 /// composes its id from the project and the number, so it is the same string on
 /// every run — which is what makes `UpdateTask` and `DeleteTask` reachable by a
 /// known-answer test at all.
-const SEEDED_ID: &str = "yadgar:task:pre-acme/a-00001";
+const SEEDED_ID: &str = "yadgar:task:pre-yadgar:project:0192a000-0000-7000-8000-00000000000a-00001";
 
 /// `CreateTask`: the nested-message case, and the one that pins the exclusions.
 ///
@@ -132,7 +132,7 @@ async fn the_stored_fingerprint_of_a_create_is_exactly_these_bytes() {
 /// The canonical payload:
 ///
 /// ```text
-///   1a 1c <28 bytes>         field 3 (id), type 2, "yadgar:task:pre-acme/a-00001"
+///   1a 49 <73 bytes>         field 3 (id), type 2, SEEDED_ID
 ///   20 01                    field 4 (expect_version), type 0, 1
 ///   2a 06                    field 5 (task), type 2, 6 bytes follow
 ///      8a 01 03 6b 61 74     field 17 (title), type 2, 3 bytes, "kat"
@@ -145,7 +145,7 @@ async fn the_stored_fingerprint_of_a_create_is_exactly_these_bytes() {
 /// zero value, and `TASK_STATUS_UNSPECIFIED` is 0.
 ///
 /// ```text
-/// printf '\x1a\x1c\x79\x61\x64\x67\x61\x72\x3a\x74\x61\x73\x6b\x3a\x70\x72\x65\x2d\x61\x63\x6d\x65\x2f\x61\x2d\x30\x30\x30\x30\x31\x20\x01\x2a\x06\x8a\x01\x03\x6b\x61\x74\x32\x0d\x0a\x04\x62\x6f\x64\x79\x0a\x05\x74\x69\x74\x6c\x65' | sha256sum
+/// printf '\x1a\x49\x79\x61\x64\x67\x61\x72\x3a\x74\x61\x73\x6b\x3a\x70\x72\x65\x2d\x79\x61\x64\x67\x61\x72\x3a\x70\x72\x6f\x6a\x65\x63\x74\x3a\x30\x31\x39\x32\x61\x30\x30\x30\x2d\x30\x30\x30\x30\x2d\x37\x30\x30\x30\x2d\x38\x30\x30\x30\x2d\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x61\x2d\x30\x30\x30\x30\x31\x20\x01\x2a\x06\x8a\x01\x03\x6b\x61\x74\x32\x0d\x0a\x04\x62\x6f\x64\x79\x0a\x05\x74\x69\x74\x6c\x65' | sha256sum
 /// ```
 #[tokio::test]
 async fn the_stored_fingerprint_of_an_update_is_exactly_these_bytes() {
@@ -178,7 +178,7 @@ async fn the_stored_fingerprint_of_an_update_is_exactly_these_bytes() {
             .stored_fingerprint(P_A, U1, "kat-update")
             .await
             .expect("a claim taken with a key must record a fingerprint")),
-        "bb36ca9e753a7a6eaf484c6ff4953d2d04906ccbfaea07b717c8bf1864279c7a",
+        "2765ab6cb3dee7a899897596347aa5e079936ef1745a0124f1e5aa4f0309f75f",
         "the bytes written for an UpdateTask claim have moved — check the mask \
          sort and dedup before anything else"
     );
@@ -189,12 +189,12 @@ async fn the_stored_fingerprint_of_an_update_is_exactly_these_bytes() {
 /// The canonical payload:
 ///
 /// ```text
-///   1a 1c <28 bytes>   field 3 (id), type 2, "yadgar:task:pre-acme/a-00001"
+///   1a 49 <73 bytes>   field 3 (id), type 2, SEEDED_ID
 ///   20 01              field 4 (expect_version), type 0, 1
 /// ```
 ///
 /// ```text
-/// printf '\x1a\x1c\x79\x61\x64\x67\x61\x72\x3a\x74\x61\x73\x6b\x3a\x70\x72\x65\x2d\x61\x63\x6d\x65\x2f\x61\x2d\x30\x30\x30\x30\x31\x20\x01' | sha256sum
+/// printf '\x1a\x49\x79\x61\x64\x67\x61\x72\x3a\x74\x61\x73\x6b\x3a\x70\x72\x65\x2d\x79\x61\x64\x67\x61\x72\x3a\x70\x72\x6f\x6a\x65\x63\x74\x3a\x30\x31\x39\x32\x61\x30\x30\x30\x2d\x30\x30\x30\x30\x2d\x37\x30\x30\x30\x2d\x38\x30\x30\x30\x2d\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x61\x2d\x30\x30\x30\x30\x31\x20\x01' | sha256sum
 /// ```
 #[tokio::test]
 async fn the_stored_fingerprint_of_a_delete_is_exactly_these_bytes() {
@@ -217,7 +217,7 @@ async fn the_stored_fingerprint_of_a_delete_is_exactly_these_bytes() {
             .stored_fingerprint(P_A, U1, "kat-delete")
             .await
             .expect("a claim taken with a key must record a fingerprint")),
-        "59fe72d80c2dfe369eea83169ec74abce0f14476a4c86298f678e612cf01c758",
+        "55d20135e818f744528c1a4550e79e3a1cce888a6662a6c44280a4c5a4a1d916",
         "the bytes written for a DeleteTask claim have moved"
     );
 }
@@ -260,7 +260,7 @@ async fn the_stored_fingerprint_of_an_update_does_not_cover_the_caller_fingerpri
             .stored_fingerprint(P_A, U1, "kat-update-caller")
             .await
             .expect("a claim taken with a key must record a fingerprint")),
-        "bb36ca9e753a7a6eaf484c6ff4953d2d04906ccbfaea07b717c8bf1864279c7a",
+        "2765ab6cb3dee7a899897596347aa5e079936ef1745a0124f1e5aa4f0309f75f",
         "the digest `the_stored_fingerprint_of_an_update_is_exactly_these_bytes` pins"
     );
 }
@@ -286,7 +286,7 @@ async fn the_stored_fingerprint_of_a_delete_does_not_cover_the_caller_fingerprin
             .stored_fingerprint(P_A, U1, "kat-delete-caller")
             .await
             .expect("a claim taken with a key must record a fingerprint")),
-        "59fe72d80c2dfe369eea83169ec74abce0f14476a4c86298f678e612cf01c758",
+        "55d20135e818f744528c1a4550e79e3a1cce888a6662a6c44280a4c5a4a1d916",
         "the digest `the_stored_fingerprint_of_a_delete_is_exactly_these_bytes` pins"
     );
 }

@@ -8,40 +8,46 @@
 mod support;
 
 use support::{
-    ladder_only, setting, shipped_setting, two_projects_two_users, World, OTHER_TEAM, P_A, P_B,
-    TEAM, U1, U2, U3,
+    ladder_only, project, setting, shipped_setting, two_projects_two_users, World, OTHER_TEAM, P_A,
+    P_B, TEAM, U1, U2, U3,
 };
+use tonic::Request;
 use yadgar_task_db::pb::yadgar::common::v1::{SettingValue, Visibility};
+use yadgar_task_db::pb::yadgar::task::v1::task_db_service_server::TaskDbService as _;
+use yadgar_task_db::pb::yadgar::task::v1::{
+    CreateTaskRequest, DeleteTaskRequest, ListTasksRequest, Task, TaskStatus,
+};
 
 // ---------------------------------------------------------------------------
-// The project axis. `subtree()` builds a LIKE pattern out of a project id, and
-// a project id is caller data reaching a pattern language.
+// The project axis. A project id is a URN matched by equality or as a member
+// of `scope.project_ids` (OQ1), never as a pattern. The three escaping tests
+// below predate that and stay: they are what turns red if a LIKE comes back.
 // ---------------------------------------------------------------------------
 
-/// `_` is a LIKE wildcard matching any single character, so an unescaped
-/// `acme_team/%` matches `acmeXteam/secret` — a project nobody granted.
+/// `_` is a LIKE wildcard matching any single character, so a pattern built
+/// from `yadgar:project:acme_team` would match `yadgar:project:acmeXteam`.
 ///
 /// BOTH records belong to the SAME user on purpose. Seeding the sibling to a
 /// second user would let the visibility ladder hide it, and the test would pass
-/// with the escaping still broken.
+/// with a pattern match still in place.
 #[tokio::test]
 async fn an_underscore_in_a_project_id_is_not_a_wildcard() {
     let w = World::fresh("td_like_underscore").await;
-    w.create("acme_team/x", U1, "mine").await;
-    w.create("acmeXteam/secret", U1, "secret").await;
+    w.create(&project("acme_team"), U1, "mine").await;
+    w.create(&project("acmeXteam"), U1, "secret").await;
 
-    let seen = w.list("acme_team", U1).await;
+    let seen = w.list(&project("acme_team"), U1).await;
     let titles: Vec<_> = seen.iter().map(|t| t.title.as_str()).collect();
 
     assert_eq!(
         titles,
         vec!["mine"],
-        "`_` must be escaped: a scope at acme_team reached acmeXteam"
+        "`_` is not a wildcard: a scope at acme_team reached acmeXteam"
     );
 }
 
 /// The same hole read at its widest. `%` matches everything, so a caller scoped
-/// to the literal project `%` would be handed the entire table.
+/// to the literal project `yadgar:project:%` would be handed the entire table.
 #[tokio::test]
 async fn a_percent_in_a_project_id_is_not_a_wildcard() {
     let w = World::fresh("td_like_percent").await;
@@ -49,21 +55,20 @@ async fn a_percent_in_a_project_id_is_not_a_wildcard() {
     w.create(P_B, U1, "b").await;
 
     assert!(
-        w.list("%", U1).await.is_empty(),
-        "`%` must be escaped: a scope of `%` returned the whole table"
+        w.list(&project("%"), U1).await.is_empty(),
+        "`%` is not a wildcard: a scope of `yadgar:project:%` returned the whole table"
     );
 }
 
-/// Backslash is the escape character itself, so it has to be escaped before the
-/// other two or the escaping introduces its own wildcard.
+/// Backslash is LIKE's escape character, so it matches literally too.
 #[tokio::test]
 async fn a_backslash_in_a_project_id_matches_literally() {
     let w = World::fresh("td_like_backslash").await;
-    w.create("acme\\x/one", U1, "mine").await;
-    w.create("acme_x/two", U1, "other").await;
+    w.create(&project("acme\\x"), U1, "mine").await;
+    w.create(&project("acme_x"), U1, "other").await;
 
     let titles: Vec<_> = w
-        .list("acme\\x", U1)
+        .list(&project("acme\\x"), U1)
         .await
         .iter()
         .map(|t| t.title.clone())
@@ -71,13 +76,200 @@ async fn a_backslash_in_a_project_id_matches_literally() {
     assert_eq!(titles, vec!["mine".to_string()]);
 }
 
-/// D53, unchanged by the escaping: an ancestor still reaches its descendants.
-/// Escaping a pattern is easy to overdo into escaping the `/%` as well.
+fn titles(tasks: &[Task]) -> Vec<String> {
+    let mut titles: Vec<_> = tasks.iter().map(|t| t.title.clone()).collect();
+    titles.sort();
+    titles
+}
+
+/// OQ1: the gateway expands a parent name into `scope.project_ids`, and a read
+/// returns the rows of every project in that set — by list and by id.
 #[tokio::test]
-async fn an_ancestor_still_reaches_its_descendants() {
-    let w = World::fresh("td_like_subtree").await;
-    w.create("acme/qwfm/forecast", U1, "deep").await;
-    assert_eq!(w.list("acme/qwfm", U1).await.len(), 1);
+async fn a_read_over_a_set_returns_the_rows_of_every_project_in_it() {
+    let w = World::fresh("td_set_both").await;
+    w.create(P_A, U1, "in a").await;
+    let in_b = w.create(P_B, U1, "in b").await;
+    w.create(&project("other"), U1, "outside the set").await;
+
+    let set = w.scope_over(P_A, &[P_A, P_B], U1);
+    assert_eq!(titles(&w.list_as(&set).await), vec!["in a", "in b"]);
+    assert_eq!(
+        w.read_as(&set, &in_b).await.expect("B is in the set").title,
+        "in b"
+    );
+}
+
+/// An empty set means `{project_id}`: only the resolved project's rows.
+#[tokio::test]
+async fn an_empty_set_reads_only_the_resolved_project() {
+    let w = World::fresh("td_set_empty").await;
+    w.create(P_A, U1, "in a").await;
+    let in_b = w.create(P_B, U1, "in b").await;
+
+    let scope = w.scope_over(P_A, &[], U1);
+    assert_eq!(titles(&w.list_as(&scope).await), vec!["in a"]);
+    assert_eq!(
+        w.read_as(&scope, &in_b)
+            .await
+            .expect_err("B is not in an empty set")
+            .code(),
+        tonic::Code::NotFound
+    );
+}
+
+/// A set that does not hold `scope.project_id` is a malformed scope, refused
+/// with INVALID_ARGUMENT BEFORE any query runs. The pool is closed first, so a
+/// call that reached the engine would answer something other than
+/// INVALID_ARGUMENT.
+#[tokio::test]
+async fn a_set_without_the_resolved_project_is_refused_before_any_query() {
+    let w = World::fresh("td_set_without").await;
+    w.pool.close().await;
+    let scope = w.scope_over(P_A, &[P_B], U1);
+
+    let listed =
+        w.db.list_tasks(Request::new(ListTasksRequest {
+            scope: scope.clone(),
+            ..Default::default()
+        }))
+        .await
+        .expect_err("P_A is not in [P_B]");
+    assert_eq!(listed.code(), tonic::Code::InvalidArgument, "{listed:?}");
+    assert!(listed.message().contains("project_ids"), "{listed:?}");
+
+    let read = w
+        .read_as(&scope, "yadgar:task:00000000-0000-0000-0000-000000000000")
+        .await
+        .expect_err("P_A is not in [P_B]");
+    assert_eq!(read.code(), tonic::Code::InvalidArgument, "{read:?}");
+
+    let created =
+        w.db.create_task(Request::new(CreateTaskRequest {
+            scope,
+            task: Some(Task {
+                title: "t".into(),
+                status: TaskStatus::Open as i32,
+                ..Default::default()
+            }),
+            idempotency: None,
+        }))
+        .await
+        .expect_err("P_A is not in [P_B]");
+    assert_eq!(created.code(), tonic::Code::InvalidArgument, "{created:?}");
+}
+
+/// The bound: 1025 ids is INVALID_ARGUMENT naming the count, before any query
+/// (the pool is closed). 1024 is admitted, so the bound is the one stated.
+#[tokio::test]
+async fn a_set_of_more_than_1024_ids_is_refused_naming_the_count() {
+    let w = World::fresh("td_set_bound").await;
+    w.create(P_A, U1, "in a").await;
+
+    let mut ids: Vec<String> = vec![P_A.to_string()];
+    ids.extend((1..1024).map(|n| project(&format!("n{n:04}"))));
+    let at_bound: Vec<&str> = ids.iter().map(String::as_str).collect();
+    assert_eq!(at_bound.len(), 1024);
+    assert_eq!(
+        titles(&w.list_as(&w.scope_over(P_A, &at_bound, U1)).await),
+        vec!["in a"],
+        "1024 ids is within the bound"
+    );
+
+    ids.push(project("n1024"));
+    let over: Vec<&str> = ids.iter().map(String::as_str).collect();
+    w.pool.close().await;
+    let err =
+        w.db.list_tasks(Request::new(ListTasksRequest {
+            scope: w.scope_over(P_A, &over, U1),
+            ..Default::default()
+        }))
+        .await
+        .expect_err("1025 ids is over the bound");
+    assert_eq!(err.code(), tonic::Code::InvalidArgument, "{err:?}");
+    assert!(
+        err.message().contains("1025"),
+        "the count is named: {err:?}"
+    );
+}
+
+/// A write targets `scope.project_id` only: a create carrying `[A, B]` lands
+/// in `A`, and `B` holds nothing.
+#[tokio::test]
+async fn a_create_carrying_a_set_writes_to_the_resolved_project_only() {
+    let w = World::fresh("td_set_write").await;
+
+    let created =
+        w.db.create_task(Request::new(CreateTaskRequest {
+            scope: w.scope_over(P_A, &[P_A, P_B], U1),
+            task: Some(Task {
+                title: "t".into(),
+                status: TaskStatus::Open as i32,
+                ..Default::default()
+            }),
+            idempotency: None,
+        }))
+        .await
+        .expect("create")
+        .into_inner();
+    let meta = created.meta.expect("meta");
+    assert_eq!(meta.project_id, P_A);
+
+    assert_eq!(w.list(P_A, U1).await.len(), 1);
+    assert!(w.list(P_B, U1).await.is_empty(), "nothing is written to B");
+}
+
+/// An edit and a delete are writes too, so they match `scope.project_id` and
+/// never the set: a row in `B` is refused through a scope at `A` carrying
+/// `[A, B]`, and stays as it was.
+#[tokio::test]
+async fn an_edit_or_delete_carrying_a_set_does_not_reach_another_project_in_it() {
+    let w = World::fresh("td_set_edit").await;
+    let in_b = w.create(P_B, U1, "in b").await;
+    let set = w.scope_over(P_A, &[P_A, P_B], U1);
+
+    let edited = w
+        .edit_as(&set, &in_b, "changed")
+        .await
+        .expect_err("an edit targets A only");
+    assert_eq!(edited.code(), tonic::Code::FailedPrecondition, "{edited:?}");
+
+    let deleted =
+        w.db.delete_task(Request::new(DeleteTaskRequest {
+            scope: set,
+            id: in_b.clone(),
+            expect_version: 1,
+            caller_fingerprint: vec![],
+            idempotency: None,
+        }))
+        .await
+        .expect_err("a delete targets A only");
+    assert_eq!(
+        deleted.code(),
+        tonic::Code::FailedPrecondition,
+        "{deleted:?}"
+    );
+
+    let row = w.read(P_B, U1, &in_b).await.expect("the row survives");
+    assert_eq!(
+        (row.title.as_str(), row.meta.expect("meta").version),
+        ("in b", 1)
+    );
+}
+
+/// No statement in `src/sql.rs` matches `project_id` with LIKE (OQ1). Comment
+/// lines are dropped first: the module's prose may name LIKE to say why it is
+/// gone.
+#[test]
+fn no_query_in_sql_rs_uses_like() {
+    let code: String = include_str!("../src/sql.rs")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !code.to_ascii_uppercase().contains("LIKE"),
+        "src/sql.rs builds a LIKE again"
+    );
 }
 
 // ---------------------------------------------------------------------------

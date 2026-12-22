@@ -8,7 +8,7 @@ mod support;
 
 use std::collections::HashSet;
 
-use support::{World, P_A, U1};
+use support::{project, World, P_A, U1};
 use tonic::Request;
 use yadgar_task_db::pb::yadgar::task::v1::task_db_service_server::TaskDbService as _;
 use yadgar_task_db::pb::yadgar::task::v1::*;
@@ -172,7 +172,7 @@ async fn a_page_size_above_the_ceiling_is_clamped() {
 async fn a_token_from_a_narrower_scope_cannot_widen_it() {
     let w = World::fresh("td_list_token_scope").await;
     w.create(P_A, U1, "mine").await;
-    let elsewhere = w.create("other/z", U1, "theirs").await;
+    let elsewhere = w.create(&project("other-z"), U1, "theirs").await;
 
     // A token is an id, and a caller can invent one. The WHERE still decides.
     let p = page(
