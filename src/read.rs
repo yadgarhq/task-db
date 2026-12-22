@@ -26,7 +26,7 @@ impl TaskDb {
         deadline: Deadline,
     ) -> Result<GetTaskResponse, Status> {
         let scope = scope_of(&req.scope)?;
-        let reach = Reach::of(scope);
+        let reach = Reach::read(scope)?;
 
         // Scope is part of the WHERE, not a check after the fact. A row the
         // caller may not see must not be fetched and then filtered — the
@@ -92,7 +92,7 @@ impl TaskDb {
         deadline: Deadline,
     ) -> Result<ListTasksResponse, Status> {
         let scope = scope_of(&req.scope)?;
-        let reach = Reach::of(scope);
+        let reach = Reach::read(scope)?;
         let limit = page_size(req.page_size);
         let statuses = statuses(&req.statuses)?;
 

@@ -40,7 +40,7 @@ async fn two_concurrent_creates_in_a_new_project_get_distinct_numbers() {
     let w = Arc::new(World::fresh("td_concurrent").await);
 
     for round in 0..12 {
-        let fresh = format!("acme/brand-new-{round}");
+        let fresh = format!("yadgar:project:brand-new-{round}");
         let gate = Arc::new(tokio::sync::Barrier::new(2));
 
         let racers: Vec<_> = ["one", "two"]
@@ -103,7 +103,7 @@ async fn as_many_concurrent_creates_as_the_pool_has_connections_all_succeed() {
     let w = Arc::new(World::with_pool_size("td_pool_ratio", POOL).await);
 
     for round in 0..6 {
-        let fresh = format!("acme/at-capacity-{round}");
+        let fresh = format!("yadgar:project:at-capacity-{round}");
         let gate = Arc::new(tokio::sync::Barrier::new(POOL as usize));
 
         let racers: Vec<_> = (0..POOL)
@@ -146,7 +146,7 @@ async fn as_many_concurrent_creates_as_the_pool_has_connections_all_succeed() {
 #[tokio::test]
 async fn a_lock_wait_is_aborted_and_therefore_retryable() {
     let w = World::impatient("td_lockwait").await;
-    const P: &str = "acme/contended";
+    const P: &str = "yadgar:project:contended";
 
     // The counter row has to exist before it can be held.
     w.create(P, U1, "seed").await;

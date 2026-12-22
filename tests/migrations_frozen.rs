@@ -15,7 +15,7 @@
 
 use yadgar_task_db::schema;
 
-const FROZEN: [(u64, &str, &str); 8] = [
+const FROZEN: [(u64, &str, &str); 9] = [
     (
         1,
         "create_task",
@@ -55,6 +55,11 @@ const FROZEN: [(u64, &str, &str); 8] = [
         8,
         "task_write_caller_fingerprint",
         "486db4094b285a85e6d8ef5720e647f2de5b5d671a58af2e50ed43ddafadaa3b",
+    ),
+    (
+        9,
+        "task_project_is_id",
+        "214202c3a6e9899e5101c1690860a980ecf37396838958bdd5fe5bf30d4926ac",
     ),
 ];
 

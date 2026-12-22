@@ -420,7 +420,7 @@ async fn a_claim_recorded_before_the_fingerprint_still_replays() {
 
     assert_eq!(
         w.migrate_to_head().await,
-        8,
+        9,
         "the fixture stopped at 5, so the fingerprint migration and everything after it ran"
     );
 
