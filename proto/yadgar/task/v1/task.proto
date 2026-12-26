@@ -255,6 +255,12 @@ message LookupWriteResponse {
   }
 }
 
+// task-db keeps the claim of each idempotency key for at least the replay
+// window. The window is `retention.claimDays`, a chart value that every install
+// sets and that has no default. After the window the claim may be gone, and
+// the same key is a new write: a CreateTask creates a second task, and an
+// UpdateTask or DeleteTask is refused on its expect_version. A caller that
+// retries later than the window must read before it writes again.
 service TaskDbService {
   rpc CreateTask(CreateTaskRequest) returns (CreateTaskResponse);
   rpc UpdateTask(UpdateTaskRequest) returns (UpdateTaskResponse);
@@ -287,7 +293,7 @@ service TaskDbService {
   // WRITE_RPC_UPDATE_TASK or WRITE_RPC_DELETE_TASK that hits a CreateTask
   // claim is refused as another write RPC.
   //
-  // KEYS ARE KEPT INDEFINITELY; no purge exists. If one is ever added, a
-  // purged key is a miss.
+  // KEYS ARE KEPT FOR THE REPLAY WINDOW, `retention.claimDays`, and then the
+  // claim sweep erases them. A key the sweep has erased is a miss.
   rpc LookupWrite(LookupWriteRequest) returns (LookupWriteResponse);
 }

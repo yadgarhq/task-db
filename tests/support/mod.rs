@@ -216,6 +216,12 @@ impl World {
         Self::build(name, FIXTURE_POOL_SIZE, Some(1), None).await
     }
 
+    /// The same service against `max_connections`, each waiting `secs` for a
+    /// row lock: the race suites' `innodb_lock_wait_timeout` (plan B1).
+    pub async fn lock_wait(name: &str, max_connections: u32, secs: u32) -> Self {
+        Self::build(name, max_connections, Some(secs), None).await
+    }
+
     /// Apply whatever is still pending, and answer with the version now
     /// applied.
     ///
@@ -333,6 +339,9 @@ impl World {
             request_id: "r-1".into(),
             owner_reads_own_record,
             project_ids: Vec::new(),
+            // ADR-1818's class: the gateway alone sets it, and task-db reads
+            // nothing from it. UNSPECIFIED, as every Scope off the gateway path.
+            project_class: 0,
         })
     }
 
@@ -831,6 +840,8 @@ pub fn boot_cleartext_env(db_name: &str, password_file: &Path) -> Vec<(String, S
             "DB_MIGRATION_LOCK_TIMEOUT_SECONDS".to_string(),
             "60".to_string(),
         ),
+        // Stage B1 (ADR-1841): the D9 claim replay window, no default.
+        ("RETENTION_CLAIM_DAYS".to_string(), "30".to_string()),
         ("LISTEN".to_string(), "127.0.0.1:0".to_string()),
         ("METRICS_LISTEN".to_string(), "127.0.0.1:0".to_string()),
         ("LISTEN_TLS_ENABLED".to_string(), "0".to_string()),
@@ -1099,4 +1110,86 @@ fn pump(stream: impl Read, mut send: impl FnMut(String) -> bool) {
             return;
         }
     }
+}
+
+pub mod proxy;
+
+/// `n` D9 claims in `task_write`, keyed `<prefix><i>` for project `P_A` and
+/// user `U1`, created `days` days before the engine's `NOW()`. One statement
+/// through the sequence engine, so 150,000 rows is cheap.
+pub async fn seed_claims(pool: &MySqlPool, prefix: &str, n: u64, days: u32) {
+    // AUDIT: `n` is a number in the calling test, never input.
+    let sql = format!(
+        "INSERT INTO task_write (project_id, user_id, idem_key, rpc, response, created_at) \
+         SELECT ?, ?, CONCAT(?, seq), 'CreateTask', '', NOW() - INTERVAL ? DAY \
+         FROM seq_1_to_{n}"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(P_A)
+        .bind(U1)
+        .bind(prefix)
+        .bind(days)
+        .execute(pool)
+        .await
+        .expect("seed claims");
+}
+
+/// How many `task_write` rows exist.
+pub async fn count_claims(pool: &MySqlPool) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM task_write")
+        .fetch_one(pool)
+        .await
+        .expect("count claims")
+}
+
+/// Move the claim of `key` to `days` days before the engine's `NOW()`.
+pub async fn age_claim(pool: &MySqlPool, key: &str, days: u32) {
+    let done =
+        sqlx::query("UPDATE task_write SET created_at = NOW() - INTERVAL ? DAY WHERE idem_key = ?")
+            .bind(days)
+            .bind(key)
+            .execute(pool)
+            .await
+            .expect("age claim");
+    assert_eq!(done.rows_affected(), 1, "one claim for key {key}");
+}
+
+impl World {
+    /// `CreateTask` in `P_A` as `U1` under the D9 key `key`.
+    pub async fn create_keyed(&self, key: &str, title: &str) -> Result<CreateTaskResponse, Status> {
+        self.db
+            .create_task(Request::new(CreateTaskRequest {
+                scope: self.scope(P_A, U1),
+                task: Some(Task {
+                    title: title.into(),
+                    body: "b".into(),
+                    status: TaskStatus::Open as i32,
+                    ..Default::default()
+                }),
+                idempotency: Some(yadgar_task_db::pb::yadgar::common::v1::Idempotency {
+                    key: key.into(),
+                }),
+            }))
+            .await
+            .map(|r| r.into_inner())
+    }
+
+    /// A pool onto this test's database through `port` on loopback, for a
+    /// suite that puts a proxy between the sweep and the engine.
+    pub async fn pool_via(&self, name: &str, port: u16) -> MySqlPool {
+        let url = base();
+        let at = url.rfind('@').expect("dsn carries user@host");
+        let creds = &url[..at];
+        sqlx::mysql::MySqlPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(std::time::Duration::from_secs(2))
+            .connect_lazy(&format!("{creds}@127.0.0.1:{port}/{name}"))
+            .expect("lazy pool")
+    }
+}
+
+/// The test engine's host and port, for [`proxy::Proxy`].
+pub fn engine_addr() -> (String, u16) {
+    let (_, _, host, port) = parse_dsn(&dsn());
+    (host, port)
 }

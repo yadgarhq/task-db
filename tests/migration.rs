@@ -84,12 +84,12 @@ async fn migration_5_heals_only_the_values_the_enum_forbids() {
     // `apply` answers with HEAD, not with the last migration this test cares
     // about, so the number moves whenever one is appended — it was 5 until the
     // fingerprint column became 6, 6 until the title CHECK became 7, 7 until
-    // the caller fingerprint column became 8, and 8 until the project id
-    // CHECK became 9. The
+    // the caller fingerprint column became 8, 8 until the project id CHECK
+    // became 9, and 9 until the claim sweep's index became 10. The
     // heal is still what the assertions above observe; this one only says the
     // ledger advanced past it.
     assert_eq!(
-        applied, 9,
+        applied, 10,
         "the fixture stopped at 4, so `apply` ran migration 5 and everything appended after it"
     );
 }
@@ -111,7 +111,7 @@ async fn a_second_apply_finds_nothing_pending() {
     w.migrate_to_head().await;
     assert_eq!(
         w.migrate_to_head().await,
-        9,
+        10,
         "a second apply finds nothing pending and stays at head"
     );
     assert_eq!(
@@ -199,4 +199,27 @@ async fn a_healed_row_reads_as_private_through_the_service() {
     w.read_as(&teammate, &team)
         .await
         .expect("a TEAM row must still reach its team after the migration runs");
+}
+
+/// Migration 10 (stage B1): the claim sweep's index on `task_write.created_at`.
+/// Without it every sweep batch scans the table, and the sweep's `FORCE INDEX`
+/// names it.
+#[tokio::test]
+async fn migration_10_indexes_task_write_created_at() {
+    let w = World::fresh("td_mig10_index").await;
+    let rows = sqlx::query("SHOW INDEX FROM task_write WHERE Key_name = 'ix_task_write_created'")
+        .fetch_all(&w.pool)
+        .await
+        .expect("show index");
+    let columns: Vec<String> = rows
+        .iter()
+        .map(|r| sqlx::Row::try_get::<String, _>(r, "Column_name").expect("column"))
+        .collect();
+    assert_eq!(columns, ["created_at"]);
+    let set = yadgar_task_db::schema::migrations().expect("set");
+    let ten = set.pending_after(9).next().expect("migration 10 exists");
+    assert_eq!(
+        (ten.version, ten.name.as_str()),
+        (10, "task_write_created_index")
+    );
 }

@@ -92,6 +92,9 @@ REQUIRED_NO_DEFAULT = {
     # LISTEN_TLS_CLIENT_AUTH, so the chart has no default for the value that
     # renders it either.
     ("tls", "clientAuth"),
+    # Stage B1 (ADR-1841, docs#290 R-b): the D9 claim replay window. The estate
+    # sets it; `chart/ci/values.yaml` states 30 for every offline render.
+    ("retention", "claimDays"),
 }
 
 # THE TWO MESSAGE SHAPES MEASURED: 3.20.2 and 4.3.0 (this builder's own pair,
@@ -823,6 +826,8 @@ TYPED_ON_PURPOSE: dict[str, dict[str, Any]] = {
     "database.maxLifetimeSeconds": {"type": "integer", "minimum": 1, "maximum": 31536000},
     "database.migrationLockTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 590},
     "tls.enabled": {"type": "boolean"},
+    # Stage B1 (ADR-1841): the D9 claim replay window, R-b, no default.
+    "retention.claimDays": {"type": "integer", "minimum": 2, "maximum": 3650},
     "server.limits.maxConcurrentStreams": {"type": "integer", "minimum": 1, "maximum": 10000},
     "server.limits.keepaliveIntervalSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
     "server.limits.keepaliveTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 600},
@@ -852,6 +857,9 @@ BLOCKS_ON_PURPOSE: dict[str, dict[str, Any]] = {
             "clientAuth",
         ],
     },
+    # Stage B1 (ADR-1841). No `type: object`, as `tls`: a nulled block then
+    # reaches the template's `required`, which names `retention.claimDays`.
+    "retention": {"required": ["claimDays"]},
     "server": {"type": "object", "required": ["limits"]},
     "server.limits": {
         "type": "object",

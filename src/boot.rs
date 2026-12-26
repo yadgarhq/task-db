@@ -439,10 +439,29 @@ pub enum BootError {
         #[source]
         source: std::num::ParseIntError,
     },
+
+    /// `RETENTION_CLAIM_DAYS` is a whole number outside 2..=3650 (stage B1,
+    /// ADR-1841). It names the variable AND the chart key (ADR-0569).
+    #[error(
+        "{key} is {value}, outside {min}..={max}. Set the chart value {chart_key} to a \
+         whole number of days in that range: below 2 a same-day retry stops replaying, \
+         and 3650 is ten years."
+    )]
+    OutOfRange {
+        key: &'static str,
+        chart_key: &'static str,
+        value: u32,
+        min: u32,
+        max: u32,
+    },
 }
 
 mod lock;
 pub use lock::{migration_lock, MIGRATION_LOCK_TIMEOUT_CHART_KEY, MIGRATION_LOCK_TIMEOUT_KEY};
+mod retention;
+pub use retention::{
+    claim_retention_days, CLAIM_DAYS_CHART_KEY, CLAIM_DAYS_KEY, CLAIM_DAYS_MAX, CLAIM_DAYS_MIN,
+};
 
 #[cfg(test)]
 mod tests;

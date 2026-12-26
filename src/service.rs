@@ -17,7 +17,7 @@ use yadgar_telemetry::pb::yadgar::telemetry::v1::Kind;
 
 use crate::pb::yadgar::task::v1::task_db_service_server::TaskDbService;
 use crate::pb::yadgar::task::v1::*;
-use crate::sql::tel_scope;
+use crate::sql::{retrying, tel_scope};
 
 /// This service's name, on every telemetry record and on the rotation watcher's
 /// gauges. ONE spelling, because a dashboard selects on it — it was eleven
@@ -26,11 +26,60 @@ pub const SERVICE: &str = "task-db";
 
 pub struct TaskDb {
     pub(crate) pool: MySqlPool,
+    #[cfg(feature = "test-support")]
+    injected: std::sync::Mutex<std::collections::VecDeque<u16>>,
 }
 
 impl TaskDb {
     pub fn new(pool: MySqlPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            #[cfg(feature = "test-support")]
+            injected: std::sync::Mutex::default(),
+        }
+    }
+
+    /// The same service, whose next write transactions each answer one of
+    /// `errors` (1213 or 1205) before their first statement, in order
+    /// (`test-support` only). The error is a real engine error raised with
+    /// `SIGNAL` inside the transaction, so the mapping under test is the one
+    /// production takes.
+    #[cfg(feature = "test-support")]
+    pub fn with_injected(pool: MySqlPool, errors: impl IntoIterator<Item = u16>) -> Self {
+        let db = Self::new(pool);
+        db.injected.lock().expect("injected").extend(errors);
+        db
+    }
+
+    /// How many injected errors no transaction has answered yet.
+    #[cfg(feature = "test-support")]
+    pub fn injected_left(&self) -> usize {
+        self.injected.lock().expect("injected").len()
+    }
+
+    /// Answer the next injected error inside `tx`, if any. A no-op in every
+    /// build without `test-support`.
+    pub(crate) async fn injected(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    ) -> Result<(), Status> {
+        #[cfg(feature = "test-support")]
+        {
+            let next = self.injected.lock().expect("injected").pop_front();
+            let sql = match next {
+                Some(1213) => "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'injected deadlock'",
+                Some(1205) => "SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1205, MESSAGE_TEXT = 'injected lock wait timeout'",
+                Some(other) => panic!("no injection for engine error {other}"),
+                None => return Ok(()),
+            };
+            sqlx::raw_sql(sql)
+                .execute(&mut **tx)
+                .await
+                .map_err(crate::sql::internal)?;
+        }
+        #[cfg(not(feature = "test-support"))]
+        let _ = tx;
+        Ok(())
     }
 }
 
@@ -59,7 +108,7 @@ impl TaskDbService for TaskDb {
         let call = Call::start(SERVICE, "CreateTask", Kind::Write, tel_scope(&req.scope));
 
         call.run(
-            async move { self.create(req, deadline).await },
+            retrying(|| self.create(req.clone(), deadline)),
             |r| envelope(r, 1),
             status_name,
         )
@@ -76,7 +125,7 @@ impl TaskDbService for TaskDb {
         let call = Call::start(SERVICE, "GetTask", Kind::Read, tel_scope(&req.scope));
 
         call.run(
-            async move { self.get(req, deadline).await },
+            retrying(|| self.get(req.clone(), deadline)),
             |r| envelope(r, 1),
             status_name,
         )
@@ -93,7 +142,7 @@ impl TaskDbService for TaskDb {
         let call = Call::start(SERVICE, "ListTasks", Kind::Read, tel_scope(&req.scope));
 
         call.run(
-            async move { self.list(req, deadline).await },
+            retrying(|| self.list(req.clone(), deadline)),
             |r| envelope(r, r.tasks.len() as u32),
             status_name,
         )
@@ -110,7 +159,7 @@ impl TaskDbService for TaskDb {
         let call = Call::start(SERVICE, "UpdateTask", Kind::Write, tel_scope(&req.scope));
 
         call.run(
-            async move { self.update(req, deadline).await },
+            retrying(|| self.update(req.clone(), deadline)),
             |r| envelope(r, 1),
             status_name,
         )
@@ -130,7 +179,7 @@ impl TaskDbService for TaskDb {
         // delete costs time and belongs in the count, and omitting it would make
         // deletes invisible.
         call.run(
-            async move { self.delete(req, deadline).await },
+            retrying(|| self.delete(req.clone(), deadline)),
             |r| envelope(r, 1),
             status_name,
         )
@@ -149,7 +198,7 @@ impl TaskDbService for TaskDb {
         let call = Call::start(SERVICE, "LookupWrite", Kind::Read, tel_scope(&req.scope));
 
         call.run(
-            async move { self.lookup(req, deadline).await },
+            retrying(|| self.lookup(req.clone(), deadline)),
             |r| envelope(r, u32::from(r.outcome.is_some())),
             status_name,
         )

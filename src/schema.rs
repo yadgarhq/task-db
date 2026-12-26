@@ -44,6 +44,7 @@ fn all() -> Vec<Migration> {
         task_title_at_most_128(),
         task_write_caller_fingerprint(),
         task_project_is_id(),
+        task_write_created_index(),
     ]
 }
 
@@ -297,5 +298,33 @@ fn task_project_is_id() -> Migration {
                ADD CONSTRAINT IF NOT EXISTS {COUNTER_PROJECT_CHECK}
                CHECK (project_id LIKE 'yadgar:project:%')"
         ),
+    }
+}
+
+/// The claim sweep's index (stage B1, ADR-1841; plan "The index").
+///
+/// The sweep deletes `task_write` rows older than `retention.claimDays` in
+/// batches of 1,000, ordered by `created_at`. The primary key
+/// `(project_id, user_id, idem_key)` is not ordered by time, so without this
+/// index every batch scans the table and locks every old row it reads.
+///
+/// **MIGRATION 10, NOT 9.** The plan names 9; the project-id CHECK (PX3,
+/// #1075) shipped as 9 first.
+///
+/// **`CREATE INDEX`, NOT THE PLAN'S `ALTER TABLE … ADD INDEX, ALGORITHM=INPLACE,
+/// LOCK=NONE`.** The argocd migration gate (E4, ADR-1099) admits `ALTER TABLE`
+/// only for `ADD COLUMN`, and admits no `ALGORITHM` or `LOCK` index option. A
+/// plain `CREATE INDEX` is class B. MariaDB 11.8 builds a secondary InnoDB
+/// index in place and without a write lock by default; what the plan's clauses
+/// added was a refusal instead of a copying fallback, which this form gives up.
+///
+/// **`IF NOT EXISTS`, BECAUSE DDL IS NOT TRANSACTIONAL**, as migration 9: if the
+/// index is built and the ledger row is not written, the next boot applies
+/// this again instead of failing on a duplicate index name.
+fn task_write_created_index() -> Migration {
+    Migration {
+        version: 10,
+        name: "task_write_created_index".into(),
+        sql: "CREATE INDEX IF NOT EXISTS ix_task_write_created ON task_write (created_at)".into(),
     }
 }

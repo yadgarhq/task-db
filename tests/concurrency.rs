@@ -142,9 +142,10 @@ async fn as_many_concurrent_creates_as_the_pool_has_connections_all_succeed() {
 /// under contention has to carry the right code. A lock wait timeout means
 /// "try again"; `INTERNAL` means "do not". Flattening the one retryable engine
 /// error into a non-retryable status is how a transient wait becomes a
-/// user-visible failure.
+/// user-visible failure. ADR-1616 makes the code `UNAVAILABLE`, which clients
+/// retry; it was `ABORTED`, which they do not.
 #[tokio::test]
-async fn a_lock_wait_is_aborted_and_therefore_retryable() {
+async fn a_lock_wait_is_unavailable_and_therefore_retryable() {
     let w = World::impatient("td_lockwait").await;
     const P: &str = "yadgar:project:contended";
 
@@ -168,8 +169,8 @@ async fn a_lock_wait_is_aborted_and_therefore_retryable() {
         .expect_err("the allocator cannot proceed while the counter is held");
     assert_eq!(
         err.code(),
-        tonic::Code::Aborted,
-        "a lock wait timeout is retryable and must not be reported as INTERNAL"
+        tonic::Code::Unavailable,
+        "a lock wait timeout is retryable and must be UNAVAILABLE (ADR-1616)"
     );
 
     sqlx::query("ROLLBACK")
