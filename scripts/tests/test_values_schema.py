@@ -75,6 +75,10 @@ EXTRA_PATHS = {
     # moved to REQUIRED_NO_DEFAULT below in B-U5.
     ("tls", "clientCaSecret"),
     ("tls", "clientCaSecretKey"),
+    # ADR-1851 step 1 (background B1, #916): declared so the parent chart can
+    # set it, read by NO template yet. A later release renders it and moves it
+    # to REQUIRED_NO_DEFAULT.
+    ("retention", "claimDays"),
 }
 
 # THE EXACT SET OF SCHEMA LEAVES THIS CHART REQUIRES AND SHIPS NO DEFAULT FOR
@@ -823,6 +827,8 @@ TYPED_ON_PURPOSE: dict[str, dict[str, Any]] = {
     "database.maxLifetimeSeconds": {"type": "integer", "minimum": 1, "maximum": 31536000},
     "database.migrationLockTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 590},
     "tls.enabled": {"type": "boolean"},
+    # ADR-1851 step 1: declared and bounded, not yet required.
+    "retention.claimDays": {"type": "integer", "minimum": 2, "maximum": 3650},
     "server.limits.maxConcurrentStreams": {"type": "integer", "minimum": 1, "maximum": 10000},
     "server.limits.keepaliveIntervalSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
     "server.limits.keepaliveTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 600},
