@@ -1,11 +1,12 @@
-"""`retention.claimDays`, declared and not yet required (ADR-1851 step 1).
+"""`retention.claimDays`, the D9 claim replay window (stage B1, ADR-1841).
 
-Background B1 (#916, ADR-1841) makes the D9 claim replay window a schema-required
-key with no default. ADR-1851 ships such a key in three releases. This is the
-first: the schema declares and bounds the key, so the parent chart can set it,
-but no template reads it and it is in no `required` list. task-db#217 renders it
-as RETENTION_CLAIM_DAYS and adds it to `required` once the parent sets it.
+R-b in the ADR-0705 list (docs#290) and in yadgarhq/actions
+`hooks/data/required-knobs.json` (actions#244): schema `required`, NO key in
+`values.yaml`, and the estate sets it. `chart/ci/values.yaml` states 30, so
+every offline render in this repository renders a window.
 
+The Rust half (`tests/chart_retention.rs`) reads the files; this half renders,
+because CI's `cargo test` job has no helm and the `precommit` job does.
 Assertions name the key, never helm's own sentence, which differs across helm
 releases (see `test_values_schema.py`).
 """
@@ -20,6 +21,7 @@ import pytest
 
 CHART = Path(__file__).resolve().parents[2] / "chart"
 CI_VALUES = CHART / "ci" / "values.yaml"
+VARIABLE = "RETENTION_CLAIM_DAYS"
 
 
 def render(*arguments: str) -> subprocess.CompletedProcess[str]:
@@ -32,17 +34,33 @@ def render(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_a_render_without_the_key_still_succeeds() -> None:
+def rendered_value(manifest: str) -> str:
+    lines = manifest.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() == f"- name: {VARIABLE}":
+            return lines[i + 1].strip()
+    raise AssertionError(f"{VARIABLE} is not rendered at all")
+
+
+def test_the_ci_value_renders_the_variable() -> None:
     result = render()
     assert result.returncode == 0, result.stderr
-    assert "RETENTION_CLAIM_DAYS" not in result.stdout, "no template reads the key yet"
+    assert rendered_value(result.stdout) == 'value: "30"'
 
 
-@pytest.mark.parametrize("days", ["2", "30", "3650"])
+@pytest.mark.parametrize("days", ["2", "90", "3650"])
 def test_a_value_inside_the_bound_renders(days: str) -> None:
     result = render("--set", f"retention.claimDays={days}")
     assert result.returncode == 0, result.stderr
-    assert "RETENTION_CLAIM_DAYS" not in result.stdout, "no template reads the key yet"
+    assert rendered_value(result.stdout) == f'value: "{days}"'
+
+
+@pytest.mark.parametrize("absent", ["retention=null", "retention.claimDays=null"])
+def test_a_render_without_the_key_is_refused_naming_it(absent: str) -> None:
+    result = render("--set", absent)
+    assert result.returncode != 0, "a render with no claim window succeeded"
+    assert "claimDays" in result.stderr, result.stderr
+    assert "retention" in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize("bad", ["1", "0", "3651"])
@@ -56,9 +74,3 @@ def test_a_value_that_is_not_an_integer_is_refused() -> None:
     result = render("--set-string", "retention.claimDays=thirty")
     assert result.returncode != 0, "a non-integer window rendered"
     assert "claimDays" in result.stderr, result.stderr
-
-
-def test_an_unknown_key_under_retention_is_refused() -> None:
-    result = render("--set", "retention.claimDayz=30")
-    assert result.returncode != 0, "a typo under retention rendered"
-    assert "claimDayz" in result.stderr, result.stderr

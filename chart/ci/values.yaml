@@ -29,3 +29,9 @@
 tls:
   enabled: true
   clientAuth: "off"
+#
+# retention.claimDays: stage B1 (ADR-1841) gives the D9 claim replay window no
+# default; the schema requires it and the estate sets it. 30 is the window the
+# plan's tests use, so every offline render here renders one.
+retention:
+  claimDays: 30

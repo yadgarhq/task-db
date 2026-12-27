@@ -75,10 +75,6 @@ EXTRA_PATHS = {
     # moved to REQUIRED_NO_DEFAULT below in B-U5.
     ("tls", "clientCaSecret"),
     ("tls", "clientCaSecretKey"),
-    # ADR-1851 step 1 (background B1, #916): declared so the parent chart can
-    # set it, read by NO template yet. A later release renders it and moves it
-    # to REQUIRED_NO_DEFAULT.
-    ("retention", "claimDays"),
 }
 
 # THE EXACT SET OF SCHEMA LEAVES THIS CHART REQUIRES AND SHIPS NO DEFAULT FOR
@@ -96,6 +92,9 @@ REQUIRED_NO_DEFAULT = {
     # LISTEN_TLS_CLIENT_AUTH, so the chart has no default for the value that
     # renders it either.
     ("tls", "clientAuth"),
+    # Stage B1 (ADR-1841, docs#290 R-b): the D9 claim replay window. The estate
+    # sets it; `chart/ci/values.yaml` states 30 for every offline render.
+    ("retention", "claimDays"),
 }
 
 # THE TWO MESSAGE SHAPES MEASURED: 3.20.2 and 4.3.0 (this builder's own pair,
@@ -827,7 +826,7 @@ TYPED_ON_PURPOSE: dict[str, dict[str, Any]] = {
     "database.maxLifetimeSeconds": {"type": "integer", "minimum": 1, "maximum": 31536000},
     "database.migrationLockTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 590},
     "tls.enabled": {"type": "boolean"},
-    # ADR-1851 step 1: declared and bounded, not yet required.
+    # Stage B1 (ADR-1841): the D9 claim replay window, R-b, no default.
     "retention.claimDays": {"type": "integer", "minimum": 2, "maximum": 3650},
     "server.limits.maxConcurrentStreams": {"type": "integer", "minimum": 1, "maximum": 10000},
     "server.limits.keepaliveIntervalSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
@@ -858,6 +857,9 @@ BLOCKS_ON_PURPOSE: dict[str, dict[str, Any]] = {
             "clientAuth",
         ],
     },
+    # Stage B1 (ADR-1841). No `type: object`, as `tls`: a nulled block then
+    # reaches the template's `required`, which names `retention.claimDays`.
+    "retention": {"required": ["claimDays"]},
     "server": {"type": "object", "required": ["limits"]},
     "server.limits": {
         "type": "object",

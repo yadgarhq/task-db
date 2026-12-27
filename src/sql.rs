@@ -17,7 +17,7 @@ use crate::setting::owner_reach;
 /// How an engine error becomes a status — the second half of this module's
 /// job, in its own file because the first half filled this one.
 mod status;
-pub use status::internal;
+pub use status::{internal, retrying};
 
 /// The gateway attests scope from credentials; it is never supplied by the
 /// caller (D12). An absent scope is a programming error upstream, not a

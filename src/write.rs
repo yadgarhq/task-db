@@ -64,6 +64,7 @@ impl TaskDb {
 
         let mut held = txn::acquire(&self.pool, deadline).await?;
         let mut tx = held.begin().await?;
+        self.injected(&mut tx).await?;
         if let Claimed::Replay(original) = idem::claim(
             &mut tx,
             scope,
@@ -184,6 +185,7 @@ impl TaskDb {
 
         let mut held = txn::acquire(&self.pool, deadline).await?;
         let mut tx = held.begin().await?;
+        self.injected(&mut tx).await?;
         if let Claimed::Replay(original) = idem::claim(
             &mut tx,
             scope,
@@ -338,6 +340,7 @@ impl TaskDb {
 
         let mut held = txn::acquire(&self.pool, deadline).await?;
         let mut tx = held.begin().await?;
+        self.injected(&mut tx).await?;
         if let Claimed::Replay(original) = idem::claim(
             &mut tx,
             scope,

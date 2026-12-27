@@ -279,6 +279,11 @@ spec:
             # binary; values.yaml carries the bound and its arithmetic.
             - name: DB_MIGRATION_LOCK_TIMEOUT_SECONDS
               value: {{ .Values.database.migrationLockTimeoutSeconds | int64 | quote }}
+            # The D9 claim replay window (stage B1, ADR-1841). R-b in the
+            # ADR-0705 list: no key in values.yaml, so `required` names the key
+            # when it is absent; the schema bounds it to 2..3650.
+            - name: RETENTION_CLAIM_DAYS
+              value: {{ required "retention.claimDays is the D9 claim replay window in days (2 to 3650). It has no default: set it (ADR-1841)" (dig "claimDays" nil (.Values.retention | default dict)) | int64 | quote }}
             # THE NUMBER THE AUTOSCALER MAY REACH, not the number running now.
             # It is the multiplier in the headroom check above, so wiring
             # replicaCount while KEDA scales to autoscaling.maxReplicas would

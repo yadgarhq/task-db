@@ -632,3 +632,32 @@ fn a_handler_that_cannot_be_installed_names_both_signals_and_the_response() {
         );
     }
 }
+
+/// `retention.claimDays` (stage B1, ADR-1841): unset, empty, not a number,
+/// below 2 or above 3650 refuses the boot naming the variable and the chart
+/// key; a value in range is returned as read.
+#[test]
+fn the_claim_window_refuses_every_bad_value_by_name() {
+    for bad in [
+        None,
+        Some(""),
+        Some("x"),
+        Some("1"),
+        Some("3651"),
+        Some("-3"),
+        Some("0"),
+    ] {
+        let pairs: Vec<(&str, &str)> = bad
+            .map(|v| vec![("RETENTION_CLAIM_DAYS", v)])
+            .unwrap_or_default();
+        let err = claim_retention_days(env_of(&pairs))
+            .expect_err("a bad window must refuse")
+            .to_string();
+        assert!(err.contains("RETENTION_CLAIM_DAYS"), "{bad:?}: {err}");
+        assert!(err.contains("retention.claimDays"), "{bad:?}: {err}");
+    }
+    for (raw, days) in [("2", 2), ("30", 30), ("3650", 3650)] {
+        let got = claim_retention_days(env_of(&[("RETENTION_CLAIM_DAYS", raw)])).expect(raw);
+        assert_eq!(got, days);
+    }
+}

@@ -126,10 +126,11 @@
           "type": "integer",
           "minimum": 2,
           "maximum": 3650,
-          "description": "Days task-db keeps the claim of each D9 idempotency key (background B1, ADR-1841). DECLARED, NOT YET REQUIRED OR READ (ADR-1851 step 1): this release lets the parent chart set the key; a later release renders it as RETENTION_CLAIM_DAYS and adds it to `required`. R-b in the ADR-0705 list: no default in values.yaml. Minimum 2 keeps a same-day retry a replay; maximum 3650 is ten years."
+          "description": "Days task-db keeps the claim of each D9 idempotency key (stage B1, ADR-1841). Rendered as RETENTION_CLAIM_DAYS and read with no fallback. A retry after the window is a new write. R-b in the ADR-0705 list: schema required, no default in values.yaml; the estate sets it. Minimum 2 keeps a same-day retry a replay; maximum 3650 is ten years."
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": ["claimDays"]
     },
     "server": {
       "type": "object",
