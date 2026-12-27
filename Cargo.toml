@@ -125,11 +125,10 @@ yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.1" }
 # shutdown; `src/sweep.rs` supplies only the statement and the spec. The
 # crate's own `Cargo.toml` still says 0.1.0 at this tag, so `cargo tree`
 # prints `yadgar-sweep v0.1.0`; the tag is what pins it. It depends on the
-# same `yadgar-store` tag as this crate and on `metrics` 0.24. KNOWN GAP
-# (yaadgaar #1221): `yadgar-telemetry` v0.3.0 installs its recorder on
-# `metrics` 0.25, so the sweep's counters reach no recorder until the crate
-# moves to 0.25 and this pin follows.
-yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.2" }
+# same `yadgar-store` tag as this crate and on `metrics` 0.25, the facade
+# `yadgar-telemetry` v0.3.0 installs the Prometheus recorder on. v0.1.2 was on
+# 0.24, whose counters reached no recorder (yaadgaar #1221).
+yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.3" }
 
 [features]
 # Test-only surface: one queue of engine errors an RPC transaction answers
@@ -162,11 +161,11 @@ rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"]
 # `yadgar-sweep`'s `Hooks` (hold a batch open, answer 1213 or 1205) and this
 # crate's own injection queue. Never in the shipped tree.
 yadgar-task-db = { path = ".", features = ["test-support"] }
-yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.2", features = ["test-support"] }
+yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.3", features = ["test-support"] }
 # A recorder to read the sweep's counters back. MUST resolve against
-# metrics 0.24, the facade `yadgar-sweep` v0.1.2 records through (#1221).
-metrics-util = { version = "0.20", default-features = false, features = ["debugging"] }
-metrics = "0.24"
+# metrics 0.25, the facade `yadgar-sweep` and `yadgar-telemetry` share.
+metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
+metrics = "0.25"
 # A captured subscriber with `log` bridged, for the no-key-in-any-log test.
 tracing-log = "0.2"
 # `tests/chart_retention.rs` reads `chart/values.schema.json`. Already in the

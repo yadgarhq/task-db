@@ -2,12 +2,9 @@
 //! test binary, so a global debugging recorder sees the counters whatever
 //! thread a pass runs on. One test, so no two passes share a snapshot.
 //!
-//! **WHAT THIS PROVES, AND WHAT IT DOES NOT.** It proves the crate EMITS the
-//! three metrics under task-db's names. The recorder here sits on the
-//! `metrics` 0.24 facade, which `yadgar-sweep` v0.1.2 records through. The
-//! binary's exporter (`yadgar-telemetry` v0.3.0) sits on 0.25, so in
-//! production these counters reach no recorder until yaadgaar #1221 lands and
-//! the pin moves.
+//! The recorder sits on the `metrics` 0.25 facade: the one `yadgar-sweep`
+//! v0.1.3 records through and `yadgar-telemetry` v0.3.0 exports from
+//! (yaadgaar #1221). `cargo tree -d` lists one `metrics`.
 
 mod support;
 
