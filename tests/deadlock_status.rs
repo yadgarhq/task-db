@@ -34,17 +34,17 @@ async fn two_deadlocks_then_a_commit_answers_ok() {
     assert_eq!(w.count_titled("retried").await, 1);
 }
 
-/// 1213 on all three attempts: `UNAVAILABLE`, and nothing written. A fourth
-/// injected error stays unused: three attempts in all.
+/// 1213 on all four attempts (1 try + 3 retries): `UNAVAILABLE`, and nothing
+/// written. A fifth injected error stays unused: four attempts in all.
 #[tokio::test]
-async fn three_deadlocks_answer_unavailable() {
-    let w = world("td_dl_three", &[1213, 1213, 1213, 1213]).await;
+async fn four_deadlocks_answer_unavailable() {
+    let w = world("td_dl_four", &[1213, 1213, 1213, 1213, 1213]).await;
     let status = w
         .try_create(P_A, U1, "never")
         .await
-        .expect_err("3 deadlocks");
+        .expect_err("4 deadlocks");
     assert_eq!(status.code(), tonic::Code::Unavailable, "{status:?}");
-    assert_eq!(w.db.injected_left(), 1, "exactly 3 attempts");
+    assert_eq!(w.db.injected_left(), 1, "exactly 4 attempts");
     assert_eq!(w.count_titled("never").await, 0);
 }
 
@@ -66,12 +66,12 @@ async fn update_retries_a_deadlock_too() {
     let plain = World::fresh("td_dl_upd").await;
     let id = plain.create(P_A, U1, "subject").await;
     let w = World {
-        db: TaskDb::with_injected(plain.pool.clone(), [1213, 1213, 1213, 1213, 1213]),
+        db: TaskDb::with_injected(plain.pool.clone(), [1213, 1213, 1213, 1213, 1213, 1213]),
         pool: plain.pool.clone(),
     };
     let edited = w.edit_as(&w.scope(P_A, U1), &id, "edited").await;
     assert_eq!(
-        edited.expect_err("3 deadlocks").code(),
+        edited.expect_err("4 deadlocks").code(),
         tonic::Code::Unavailable
     );
     let edited = w.edit_as(&w.scope(P_A, U1), &id, "edited").await;
