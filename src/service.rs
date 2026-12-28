@@ -24,6 +24,10 @@ use crate::sql::{retrying, tel_scope};
 /// string literals until `rotate::watch_set` needed the same word.
 pub const SERVICE: &str = "task-db";
 
+/// The request size the server decodes, written down: tonic's own default, 4
+/// MiB, now stated so a library change cannot move it (yaadgaar 1312).
+pub const MAX_DECODING_MESSAGE_BYTES: usize = 4 * 1024 * 1024; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
+
 pub struct TaskDb {
     pub(crate) pool: MySqlPool,
     #[cfg(feature = "test-support")]
@@ -37,6 +41,14 @@ impl TaskDb {
             #[cfg(feature = "test-support")]
             injected: std::sync::Mutex::default(),
         }
+    }
+
+    /// The service as `main` serves it, with the request size cap stated.
+    pub fn into_server(
+        self,
+    ) -> crate::pb::yadgar::task::v1::task_db_service_server::TaskDbServiceServer<Self> {
+        crate::pb::yadgar::task::v1::task_db_service_server::TaskDbServiceServer::new(self)
+            .max_decoding_message_size(MAX_DECODING_MESSAGE_BYTES)
     }
 
     /// The same service, whose next write transactions each answer one of

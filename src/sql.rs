@@ -30,7 +30,47 @@ pub fn scope_of(scope: &Option<Scope>) -> Result<&Scope, Status> {
         Status::invalid_argument("scope is required and is attested by the gateway")
     })?;
     read_set_of(scope)?;
+    scope_widths(scope)?;
     Ok(scope)
+}
+
+/// Entries in `Scope.team_ids` (yaadgaar 1312).
+pub const MAX_TEAM_IDS: usize = 256; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
+/// One `Scope.team_ids` entry, in code points. A legal team id is
+/// "yadgar:team:" plus a 63-character name (75), and iam-db's `iam_team.id` is
+/// VARCHAR(96). NEVER 64: it would lock out members of legal teams.
+pub const MAX_TEAM_ID: usize = 96; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
+/// `Scope.request_id`, in code points.
+pub const MAX_REQUEST_ID: usize = 128; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
+/// `Scope.instance_id`, in code points.
+pub const MAX_INSTANCE_ID: usize = 128; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
+
+/// The caller-supplied scope strings no column bounds, checked before any
+/// connection is taken. Each refusal is `INVALID_ARGUMENT` naming the field.
+/// Lengths count code points, never bytes.
+fn scope_widths(scope: &Scope) -> Result<(), Status> {
+    width("scope.request_id", &scope.request_id, MAX_REQUEST_ID)?;
+    width("scope.instance_id", &scope.instance_id, MAX_INSTANCE_ID)?;
+    if scope.team_ids.len() > MAX_TEAM_IDS {
+        return Err(Status::invalid_argument(format!(
+            "scope.team_ids holds {} ids; at most {MAX_TEAM_IDS} are allowed",
+            scope.team_ids.len()
+        )));
+    }
+    for team in &scope.team_ids {
+        width("scope.team_ids", team, MAX_TEAM_ID)?;
+    }
+    Ok(())
+}
+
+fn width(field: &str, value: &str, max: usize) -> Result<(), Status> {
+    let n = value.chars().count();
+    if n > max {
+        return Err(Status::invalid_argument(format!(
+            "{field} is {n} code points; at most {max} are allowed"
+        )));
+    }
+    Ok(())
 }
 
 /// The most project ids one read set may hold (`Scope.project_ids`, OQ1). A

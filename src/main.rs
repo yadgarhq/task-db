@@ -19,7 +19,6 @@ use yadgar_store::migrate::LockOptions;
 use yadgar_store::pool::PoolConfig;
 use yadgar_store::{migrate, probe};
 
-use yadgar_task_db::pb::yadgar::task::v1::task_db_service_server::TaskDbServiceServer;
 use yadgar_task_db::{boot, rotate, schema, service::TaskDb, sweep};
 
 /// What this module needs of its engine (D69). Addressed, not ranked — so no
@@ -173,7 +172,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (ask_to_stop, stop_requested) = tokio::sync::oneshot::channel();
     let serving = tokio::spawn(
         server
-            .add_service(TaskDbServiceServer::new(TaskDb::new(pool)))
+            .add_service(TaskDb::new(pool).into_server())
             // ONE DRAIN PATH, TWO REASONS TO TAKE IT. `serve_with_shutdown` stops
             // accepting and lets in-flight calls finish, so the rotation exit gets
             // the same drain a signal does rather than a second mechanism beside
