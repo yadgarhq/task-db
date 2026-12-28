@@ -217,3 +217,80 @@ async fn a_real_shape_team_id_and_the_exact_bounds_pass_the_scope_check() {
         assert_ne!(status.code(), Code::InvalidArgument, "{status:?}");
     }
 }
+
+/// `Scope.project_id` is the project URN `yadgar:project:<uuid>` (common.proto,
+/// ADR-1781), never a name. Migration 9 stores only that shape, so a name used
+/// to reach the `ck_task_project_id` CHECK and answer INTERNAL on a create, and
+/// match nothing on a read. It is refused with INVALID_ARGUMENT before any
+/// connection is taken (yaadgaar 1088).
+#[tokio::test]
+async fn a_scope_project_id_that_is_not_an_id_is_refused_before_any_database_work() {
+    let channel = serve().await;
+    for bad in [
+        "yadgarhq/docs",
+        "docs",
+        "",
+        "yadgar:team:t",
+        "Yadgar:project:p",
+    ] {
+        let s = Scope {
+            project_id: bad.into(),
+            ..scope()
+        };
+        let create = call(
+            &channel,
+            "CreateTask",
+            CreateTaskRequest {
+                scope: Some(s.clone()),
+                ..Default::default()
+            },
+        )
+        .await;
+        let list = call(
+            &channel,
+            "ListTasks",
+            ListTasksRequest {
+                scope: Some(s),
+                ..Default::default()
+            },
+        )
+        .await;
+        for (rpc, status) in [("CreateTask", create), ("ListTasks", list)] {
+            assert_eq!(
+                status.code(),
+                Code::InvalidArgument,
+                "{rpc} {bad:?}: {status:?}"
+            );
+            assert!(
+                status.message().contains("scope.project_id"),
+                "{rpc} {bad:?}: {status:?}"
+            );
+        }
+    }
+}
+
+/// A real project id passes the check: the minted shape, and the label-style ids
+/// the suites use (migration 9 asks only for the prefix).
+#[tokio::test]
+async fn a_project_urn_passes_the_scope_project_id_check() {
+    let channel = serve().await;
+    for good in [
+        "yadgar:project:0192f3a4-5b6c-7d8e-9f01-23456789abc1",
+        "yadgar:project:p",
+    ] {
+        let status = call(
+            &channel,
+            "DeleteTask",
+            DeleteTaskRequest {
+                scope: Some(Scope {
+                    project_id: good.into(),
+                    ..scope()
+                }),
+                id: "x".into(),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_ne!(status.code(), Code::InvalidArgument, "{good}: {status:?}");
+    }
+}

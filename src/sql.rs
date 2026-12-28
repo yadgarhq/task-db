@@ -49,6 +49,7 @@ pub const MAX_INSTANCE_ID: usize = 128; // ADR-0569-EXCEPTION(CB): contract boun
 /// connection is taken. Each refusal is `INVALID_ARGUMENT` naming the field.
 /// Lengths count code points, never bytes.
 fn scope_widths(scope: &Scope) -> Result<(), Status> {
+    project_id_is_urn(&scope.project_id)?;
     width("scope.request_id", &scope.request_id, MAX_REQUEST_ID)?;
     width("scope.instance_id", &scope.instance_id, MAX_INSTANCE_ID)?;
     if scope.team_ids.len() > MAX_TEAM_IDS {
@@ -59,6 +60,24 @@ fn scope_widths(scope: &Scope) -> Result<(), Status> {
     }
     for team in &scope.team_ids {
         width("scope.team_ids", team, MAX_TEAM_ID)?;
+    }
+    Ok(())
+}
+
+/// `Scope.project_id` is the project URN `yadgar:project:<uuid>` (common.proto,
+/// ADR-1781), never a name. The gateway resolves a name to an id before it
+/// calls a -db. Only the prefix is checked, as migration 9's `ck_task_project_id`
+/// does: the suites mint labelled ids, and a stricter shape would be a new
+/// contract (ADR-1804). A name used to reach that CHECK and answer INTERNAL on a
+/// write, and match nothing on a read (yaadgaar 1088).
+const PROJECT_URN_PREFIX: &str = "yadgar:project:";
+
+fn project_id_is_urn(project_id: &str) -> Result<(), Status> {
+    if !project_id.starts_with(PROJECT_URN_PREFIX) {
+        return Err(Status::invalid_argument(format!(
+            "scope.project_id must be a project id starting with \"{PROJECT_URN_PREFIX}\", \
+             not a project name"
+        )));
     }
     Ok(())
 }
