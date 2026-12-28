@@ -257,19 +257,64 @@ async fn an_edit_or_delete_carrying_a_set_does_not_reach_another_project_in_it()
 }
 
 /// No statement in `src/sql.rs` matches `project_id` with LIKE (OQ1). Comment
-/// lines are dropped first: the module's prose may name LIKE to say why it is
-/// gone.
+/// lines and `/* */` blocks are dropped first: the module's prose may name LIKE
+/// to say why it is gone. Matches the whole word only, so `likely` is not LIKE.
 #[test]
 fn no_query_in_sql_rs_uses_like() {
-    let code: String = include_str!("../src/sql.rs")
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let code = code_lines(include_str!("../src/sql.rs"));
     assert!(
-        !code.to_ascii_uppercase().contains("LIKE"),
-        "src/sql.rs builds a LIKE again"
+        !has_word_like(&code),
+        "src/sql.rs builds a LIKE again: {code}"
     );
+}
+
+/// `src` minus `//` lines and `/* */` blocks.
+fn code_lines(src: &str) -> String {
+    let mut out = Vec::new();
+    let mut in_block = false;
+    for line in src.lines() {
+        let mut rest = line;
+        let mut kept = String::new();
+        loop {
+            if in_block {
+                match rest.find("*/") {
+                    Some(i) => {
+                        rest = &rest[i + 2..];
+                        in_block = false;
+                    }
+                    None => break,
+                }
+            } else if let Some(i) = rest.find("/*") {
+                kept.push_str(&rest[..i]);
+                rest = &rest[i + 2..];
+                in_block = true;
+            } else {
+                kept.push_str(rest);
+                break;
+            }
+        }
+        if !kept.trim_start().starts_with("//") {
+            out.push(kept);
+        }
+    }
+    out.join("\n")
+}
+
+/// Whether `text` holds the word LIKE, case-insensitively.
+fn has_word_like(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|w| w.eq_ignore_ascii_case("like"))
+}
+
+#[test]
+fn the_like_check_matches_the_whole_word_in_code_only() {
+    assert!(has_word_like("WHERE x LIKE 'a%'"));
+    assert!(has_word_like("where x like 'a%'"));
+    assert!(!has_word_like("let likely = 1; // unlikely, dislike"));
+    assert!(!has_word_like(&code_lines(
+        "a\n/* LIKE\n LIKE */ b\n// LIKE\n"
+    )));
+    assert!(has_word_like(&code_lines("/* c */ x LIKE y")));
 }
 
 // ---------------------------------------------------------------------------
