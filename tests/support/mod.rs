@@ -197,6 +197,29 @@ impl World {
         }
     }
 
+    /// [`World::exhaustible`], but its one connection runs through `port` on
+    /// loopback, so a test with a [`proxy::Proxy`] decides when the engine's
+    /// answers reach the pool.
+    pub async fn exhaustible_via(
+        name: &str,
+        acquire_timeout: std::time::Duration,
+        port: u16,
+    ) -> Self {
+        let migrated = Self::fresh(name).await;
+        migrated.pool.close().await;
+        let url = base();
+        let at = url.rfind('@').expect("dsn carries user@host");
+        let pool = sqlx::mysql::MySqlPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(acquire_timeout)
+            .connect_lazy(&format!("{}@127.0.0.1:{port}/{name}", &url[..at]))
+            .expect("lazy pool");
+        Self {
+            db: TaskDb::new(pool.clone()),
+            pool,
+        }
+    }
+
     /// A database at migration `version` and no further — the state a data
     /// migration has to be handed in order to be tested at all.
     ///

@@ -44,16 +44,24 @@ async fn in_transaction(world: &World) -> u64 {
 
 #[tokio::test]
 async fn a_begin_dropped_on_the_wire_leaves_the_next_borrower_outside_any_transaction() {
-    let world = World::exhaustible("td_deadline_begin_drop", CEILING).await;
+    // The pool's one connection runs through a proxy, so the engine's answer to
+    // `BEGIN` can be held back. Without it the answer could land before the
+    // first poll ends, on a fast runner, and the drop below would test nothing.
+    let proxy = support::proxy::Proxy::start().await;
+    let world = World::exhaustible_via("td_deadline_begin_drop", CEILING, proxy.port()).await;
     assert_eq!(in_transaction(&world).await, 0, "the fixture starts clean");
 
     let mut held = txn::acquire(&world.pool, Deadline::none())
         .await
         .expect("acquire");
+    // The connection is open and quiet: from here the engine runs what the
+    // pool sends and the proxy keeps the answers.
+    proxy.hold_replies();
     {
         // ONE POLL: `BEGIN` is written to the socket and the future waits for
-        // the engine's answer. Dropping it there is exactly what tonic does to
-        // a handler whose `grpc-timeout` expires mid-`BEGIN`.
+        // the engine's answer, which the proxy holds. Dropping it there is
+        // exactly what tonic does to a handler whose `grpc-timeout` expires
+        // mid-`BEGIN`.
         let mut begin = pin!(held.begin());
         let first = poll_fn(|cx| Poll::Ready(begin.as_mut().poll(cx))).await;
         assert!(
@@ -62,6 +70,9 @@ async fn a_begin_dropped_on_the_wire_leaves_the_next_borrower_outside_any_transa
         );
     }
     drop(held);
+    // Let the answer through. A connection that went back to the pool now
+    // drains it on the release `ping`; a closed one never reads it.
+    proxy.release();
 
     // One connection wide, so this borrower gets whatever the dropped handler
     // left behind — or its replacement.
