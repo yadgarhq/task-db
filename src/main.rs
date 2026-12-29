@@ -11,6 +11,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use sqlx::{Connection, MySqlPool};
+use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::Server;
 use yadgar_lifecycle::{drain_within, Drain, DRAIN_BUDGET};
 use yadgar_store::capability::{Capability, CapabilitySet};
@@ -149,6 +150,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // given above.
     let signals = boot::shutdown().map_err(|e| e.to_string())?;
 
+    // BOUND BEFORE THE LINE IS LOGGED (yaadgaar #1389): see `boot::bind`.
+    let listener = boot::bind(addr).await?;
+
     // `watching` is recorded for the reason `tls` is: a zero there is a process
     // that will notice nothing, and it must be answerable from the boot log
     // rather than inferred from which variables somebody believes they set.
@@ -173,11 +177,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let serving = tokio::spawn(
         server
             .add_service(TaskDb::new(pool).into_server())
-            // ONE DRAIN PATH, TWO REASONS TO TAKE IT. `serve_with_shutdown` stops
-            // accepting and lets in-flight calls finish, so the rotation exit gets
-            // the same drain a signal does rather than a second mechanism beside
-            // it.
-            .serve_with_shutdown(addr, async {
+            // ONE DRAIN PATH, TWO REASONS TO TAKE IT. `serve_with_incoming_shutdown`
+            // stops accepting and lets in-flight calls finish, so the rotation
+            // exit gets the same drain a signal does rather than a second
+            // mechanism beside it.
+            .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
                 let _ = stop_requested.await;
             }),
     );

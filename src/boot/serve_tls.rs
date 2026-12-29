@@ -98,12 +98,29 @@ pub fn refusal(error: &ServeTlsError) -> String {
     chain(error)
 }
 
-/// The sentence `main` prints when the serving task ends with an error, a port
-/// already in use included (yaadgaar #313).
+/// The sentence `main` prints when the listener cannot bind, a port already in
+/// use included (yaadgaar #313, #1389), or when the serving task ends with an
+/// error.
 ///
-/// tonic's own `Display` is the two words `transport error`; the address and the
-/// OS reason (`Address already in use`) are one `source()` hop down, so the
-/// flattener adds them and the address names which `LISTEN` failed.
-pub fn serve_refusal(addr: std::net::SocketAddr, error: &tonic::transport::Error) -> String {
+/// A bind failure is the OS's `io::Error`. tonic's own `Display` is the two
+/// words `transport error`, with the reason one `source()` hop down. The
+/// flattener prints the whole chain either way, and the address names which
+/// `LISTEN` failed.
+pub fn serve_refusal(addr: std::net::SocketAddr, error: &dyn std::error::Error) -> String {
     format!("cannot serve on LISTEN={addr}: {}", chain(error))
+}
+
+/// Bind the gRPC listener, BEFORE `main` logs "task-db listening", so the line
+/// is true when a reader sees it: a client (or a test) that connects the moment
+/// it reads the line must not be refused (yaadgaar #1389, the race write#14
+/// fixed). The server task only ACCEPTS on this listener. A bind failure (the
+/// address held by another process) refuses with [`serve_refusal`]'s sentence.
+///
+/// # Errors
+///
+/// The bind failed; the sentence names `LISTEN=<addr>` and the OS reason.
+pub async fn bind(addr: std::net::SocketAddr) -> Result<tokio::net::TcpListener, String> {
+    tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| serve_refusal(addr, &e))
 }
