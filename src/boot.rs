@@ -441,12 +441,13 @@ pub enum BootError {
         source: std::num::ParseIntError,
     },
 
-    /// `RETENTION_CLAIM_DAYS` is a whole number outside 2..=3650 (stage B1,
-    /// ADR-1841). It names the variable AND the chart key (ADR-0569).
+    /// A retention window in days is a whole number outside its range:
+    /// `RETENTION_CLAIM_DAYS` 2..=3650 (stage B1, ADR-1841) or
+    /// `RETENTION_TOMBSTONE_DAYS` 1..=3650 (stage B4, ADR-1721). It names the
+    /// variable AND the chart key (ADR-0569).
     #[error(
         "{key} is {value}, outside {min}..={max}. Set the chart value {chart_key} to a \
-         whole number of days in that range: below 2 a same-day retry stops replaying, \
-         and 3650 is ten years."
+         whole number of days in that range: {why}"
     )]
     OutOfRange {
         key: &'static str,
@@ -454,6 +455,7 @@ pub enum BootError {
         value: u32,
         min: u32,
         max: u32,
+        why: &'static str,
     },
 }
 
@@ -461,7 +463,9 @@ mod lock;
 pub use lock::{migration_lock, MIGRATION_LOCK_TIMEOUT_CHART_KEY, MIGRATION_LOCK_TIMEOUT_KEY};
 mod retention;
 pub use retention::{
-    claim_retention_days, CLAIM_DAYS_CHART_KEY, CLAIM_DAYS_KEY, CLAIM_DAYS_MAX, CLAIM_DAYS_MIN,
+    claim_retention_days, tombstone_retention_days, CLAIM_DAYS_CHART_KEY, CLAIM_DAYS_KEY,
+    CLAIM_DAYS_MAX, CLAIM_DAYS_MIN, TOMBSTONE_DAYS_CHART_KEY, TOMBSTONE_DAYS_KEY,
+    TOMBSTONE_DAYS_MAX, TOMBSTONE_DAYS_MIN,
 };
 
 #[cfg(test)]

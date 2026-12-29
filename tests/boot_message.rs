@@ -159,6 +159,7 @@ fn an_unset_listen_tls_enabled_names_the_variable_and_the_chart_key() {
         ("DB_SSL_MODE", "verify-identity"),
         ("DB_MIGRATION_LOCK_TIMEOUT_SECONDS", "60"),
         ("RETENTION_CLAIM_DAYS", "30"),
+        ("RETENTION_TOMBSTONE_DAYS", "30"),
     ]);
     assert!(
         stderr.contains("LISTEN_TLS_ENABLED"),
@@ -192,6 +193,7 @@ fn an_unset_listen_tls_client_auth_names_the_variable_and_the_chart_key() {
         ("DB_SSL_MODE", "verify-identity"),
         ("DB_MIGRATION_LOCK_TIMEOUT_SECONDS", "60"),
         ("RETENTION_CLAIM_DAYS", "30"),
+        ("RETENTION_TOMBSTONE_DAYS", "30"),
         ("LISTEN_TLS_ENABLED", "0"),
     ]);
     assert!(
@@ -267,6 +269,7 @@ fn an_unset_listen_max_concurrent_streams_names_the_variable_and_the_chart_key()
         ("DB_SSL_MODE", "verify-identity"),
         ("DB_MIGRATION_LOCK_TIMEOUT_SECONDS", "60"),
         ("RETENTION_CLAIM_DAYS", "30"),
+        ("RETENTION_TOMBSTONE_DAYS", "30"),
         ("LISTEN_TLS_ENABLED", "0"),
         ("LISTEN_TLS_CLIENT_AUTH", "off"),
     ]);
@@ -312,5 +315,43 @@ fn a_bad_claim_window_names_the_variable_and_the_chart_key() {
         let stderr = refusal(&vars);
         assert!(stderr.contains("RETENTION_CLAIM_DAYS"), "{bad:?}: {stderr}");
         assert!(stderr.contains("retention.claimDays"), "{bad:?}: {stderr}");
+    }
+}
+
+/// `retention.tombstoneDays` (stage B4, ADR-1721): unset, not a number, 0 or
+/// above 3650 refuses the boot naming the variable and the chart key. Read
+/// right after the claim window, so the claim window is all this needs beside
+/// the pool's and the lock's knobs.
+#[test]
+fn a_bad_tombstone_window_names_the_variable_and_the_chart_key() {
+    for bad in [None, Some("x"), Some("0"), Some("3651")] {
+        let mut vars = vec![
+            ("DB_HOST", "engine.example.invalid"),
+            ("DB_PORT", "13306"),
+            ("DB_NAME", "task_fixture"),
+            ("DB_USER", "task_fixture_user"),
+            ("DB_MAX_CONNECTIONS", "4"),
+            ("REPLICAS", "3"),
+            ("DB_ENGINE_MAX_CONNECTIONS", "200"),
+            ("DB_ENGINE_OPERATOR_RESERVE", "5"),
+            ("DB_ACQUIRE_TIMEOUT_SECONDS", "11"),
+            ("DB_IDLE_TIMEOUT_SECONDS", "600"),
+            ("DB_MAX_LIFETIME_SECONDS", "1800"),
+            ("DB_SSL_MODE", "verify-identity"),
+            ("DB_MIGRATION_LOCK_TIMEOUT_SECONDS", "60"),
+            ("RETENTION_CLAIM_DAYS", "30"),
+        ];
+        if let Some(value) = bad {
+            vars.push(("RETENTION_TOMBSTONE_DAYS", value));
+        }
+        let stderr = refusal(&vars);
+        assert!(
+            stderr.contains("RETENTION_TOMBSTONE_DAYS"),
+            "{bad:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("retention.tombstoneDays"),
+            "{bad:?}: {stderr}"
+        );
     }
 }

@@ -33,5 +33,8 @@ tls:
 # retention.claimDays: stage B1 (ADR-1841) gives the D9 claim replay window no
 # default; the schema requires it and the estate sets it. 30 is the window the
 # plan's tests use, so every offline render here renders one.
+# retention.tombstoneDays: stage B4 (ADR-1721), the same class: no default, the
+# estate sets it, and 30 is the plan's window.
 retention:
   claimDays: 30
+  tombstoneDays: 30

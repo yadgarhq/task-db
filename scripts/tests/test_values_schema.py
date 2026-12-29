@@ -95,6 +95,8 @@ REQUIRED_NO_DEFAULT = {
     # Stage B1 (ADR-1841, docs#290 R-b): the D9 claim replay window. The estate
     # sets it; `chart/ci/values.yaml` states 30 for every offline render.
     ("retention", "claimDays"),
+    # Stage B4 (ADR-1721, docs#290 R-b): the tombstone erase window, the same.
+    ("retention", "tombstoneDays"),
 }
 
 # THE TWO MESSAGE SHAPES MEASURED: 3.20.2 and 4.3.0 (this builder's own pair,
@@ -828,6 +830,8 @@ TYPED_ON_PURPOSE: dict[str, dict[str, Any]] = {
     "tls.enabled": {"type": "boolean"},
     # Stage B1 (ADR-1841): the D9 claim replay window, R-b, no default.
     "retention.claimDays": {"type": "integer", "minimum": 2, "maximum": 3650},
+    # Stage B4 (ADR-1721): the tombstone erase window, R-b, no default.
+    "retention.tombstoneDays": {"type": "integer", "minimum": 1, "maximum": 3650},
     "server.limits.maxConcurrentStreams": {"type": "integer", "minimum": 1, "maximum": 10000},
     "server.limits.keepaliveIntervalSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
     "server.limits.keepaliveTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 600},
@@ -859,7 +863,7 @@ BLOCKS_ON_PURPOSE: dict[str, dict[str, Any]] = {
     },
     # Stage B1 (ADR-1841). No `type: object`, as `tls`: a nulled block then
     # reaches the template's `required`, which names `retention.claimDays`.
-    "retention": {"required": ["claimDays"]},
+    "retention": {"required": ["claimDays", "tombstoneDays"]},
     "server": {"type": "object", "required": ["limits"]},
     "server.limits": {
         "type": "object",

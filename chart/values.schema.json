@@ -127,10 +127,16 @@
           "minimum": 2,
           "maximum": 3650,
           "description": "Days task-db keeps the claim of each D9 idempotency key (stage B1, ADR-1841). Rendered as RETENTION_CLAIM_DAYS and read with no fallback. A retry after the window is a new write. R-b in the ADR-0705 list: schema required, no default in values.yaml; the estate sets it. Minimum 2 keeps a same-day retry a replay; maximum 3650 is ten years."
+        },
+        "tombstoneDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Days task-db keeps a soft-deleted task before its tombstone sweep erases the row (stage B4, ADR-1719, ADR-1721). Rendered as RETENTION_TOMBSTONE_DAYS and read with no fallback. After the erase no operator can restore the task, every read answers as for an id that never existed, and the number is not reissued. R-b in the ADR-0705 list: schema required, no default in values.yaml; the estate sets it. Maximum 3650 is ten years."
         }
       },
       "additionalProperties": false,
-      "required": ["claimDays"]
+      "required": ["claimDays", "tombstoneDays"]
     },
     "server": {
       "type": "object",

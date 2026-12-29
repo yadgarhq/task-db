@@ -661,3 +661,34 @@ fn the_claim_window_refuses_every_bad_value_by_name() {
         assert_eq!(got, days);
     }
 }
+
+/// `retention.tombstoneDays` (stage B4, ADR-1721): unset, empty, not a
+/// number, 0 or above 3650 refuses the boot naming the variable and the chart
+/// key; a value in range is returned as read. The refusal of 0 does not carry
+/// the claim window's reason.
+#[test]
+fn the_tombstone_window_refuses_every_bad_value_by_name() {
+    for bad in [
+        None,
+        Some(""),
+        Some("x"),
+        Some("0"),
+        Some("3651"),
+        Some("-3"),
+    ] {
+        let pairs: Vec<(&str, &str)> = bad
+            .map(|v| vec![("RETENTION_TOMBSTONE_DAYS", v)])
+            .unwrap_or_default();
+        let err = tombstone_retention_days(env_of(&pairs))
+            .expect_err("a bad window must refuse")
+            .to_string();
+        assert!(err.contains("RETENTION_TOMBSTONE_DAYS"), "{bad:?}: {err}");
+        assert!(err.contains("retention.tombstoneDays"), "{bad:?}: {err}");
+        assert!(!err.contains("same-day retry"), "{bad:?}: {err}");
+    }
+    for (raw, days) in [("1", 1), ("30", 30), ("3650", 3650)] {
+        let got =
+            tombstone_retention_days(env_of(&[("RETENTION_TOMBSTONE_DAYS", raw)])).expect(raw);
+        assert_eq!(got, days);
+    }
+}
