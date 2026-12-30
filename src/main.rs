@@ -110,6 +110,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         tls_inputs,
         schedule,
         claim_days,
+        tombstone_days,
     } = configure()?;
 
     // 1. PROBE and 2. MIGRATE, in that order and neither optional. The whole of
@@ -132,6 +133,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // runs it (ADR-1722 BGQ10).
     let sweep_signals = boot::shutdown().map_err(|e| e.to_string())?;
     sweep::start(pool.clone(), claim_days, sweep_signals)?;
+    // THE TOMBSTONE ERASE (stage B4, ADR-1719 BGQ5), a second spec on the same
+    // crate, with its own stop on SIGTERM.
+    let erase_signals = boot::shutdown().map_err(|e| e.to_string())?;
+    sweep::start_tombstones(pool.clone(), tombstone_days, erase_signals)?;
 
     let addr: SocketAddr = parse_listen_addr("LISTEN", &env_required("LISTEN")?)?;
 
@@ -165,6 +170,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         rotation_splay_max_secs = schedule.splay_max().as_secs(),
         drain_budget_secs = DRAIN_BUDGET.as_secs(),
         retention.claimDays = claim_days,
+        retention.tombstoneDays = tombstone_days,
         "task-db listening"
     );
 
@@ -290,6 +296,7 @@ struct Configured {
     tls_inputs: rotate::Inputs,
     schedule: rotate::Schedule,
     claim_days: u32,
+    tombstone_days: u32,
 }
 
 /// Read the environment and the mounted files, refusing rather than guessing.
@@ -316,6 +323,9 @@ fn configure() -> Result<Configured, Box<dyn std::error::Error>> {
     // The D9 claim replay window (stage B1, ADR-1841): no default, 2..=3650.
     let claim_days =
         boot::claim_retention_days(|key| std::env::var(key).ok()).map_err(|e| e.to_string())?;
+    // The tombstone erase window (stage B4, ADR-1721): no default, 1..=3650.
+    let tombstone_days =
+        boot::tombstone_retention_days(|key| std::env::var(key).ok()).map_err(|e| e.to_string())?;
 
     // THE LISTENER'S transport, read and CHECKED before anything else — the PEM
     // decoded, the certificate matched against its key. A deployment that asked
@@ -408,6 +418,7 @@ fn configure() -> Result<Configured, Box<dyn std::error::Error>> {
         tls_inputs,
         schedule,
         claim_days,
+        tombstone_days,
     })
 }
 

@@ -45,6 +45,7 @@ fn all() -> Vec<Migration> {
         task_write_caller_fingerprint(),
         task_project_is_id(),
         task_write_created_index(),
+        task_deleted_index(),
     ]
 }
 
@@ -326,5 +327,26 @@ fn task_write_created_index() -> Migration {
         version: 10,
         name: "task_write_created_index".into(),
         sql: "CREATE INDEX IF NOT EXISTS ix_task_write_created ON task_write (created_at)".into(),
+    }
+}
+
+/// The tombstone erase's index (stage B4, ADR-1719 BGQ5, ADR-1721).
+///
+/// The erase deletes `task` rows soft-deleted longer ago than
+/// `retention.tombstoneDays`, in batches of 1,000, ordered by `deleted_at`.
+/// No index holds `deleted_at`, so without this one every batch scans the
+/// table and locks every row it reads.
+///
+/// **MIGRATION 11.** The plan names 10 after B1's 9; B1's index shipped as 10,
+/// after the project-id CHECK took 9 (yaadgaar #1223).
+///
+/// **`CREATE INDEX IF NOT EXISTS`**, for migration 10's two reasons: the
+/// argocd migration gate (E4) admits no `ALTER TABLE … ADD INDEX` with
+/// `ALGORITHM` or `LOCK`, and DDL is not transactional.
+fn task_deleted_index() -> Migration {
+    Migration {
+        version: 11,
+        name: "task_deleted_index".into(),
+        sql: "CREATE INDEX IF NOT EXISTS ix_task_deleted ON task (deleted_at)".into(),
     }
 }

@@ -85,11 +85,12 @@ async fn migration_5_heals_only_the_values_the_enum_forbids() {
     // about, so the number moves whenever one is appended — it was 5 until the
     // fingerprint column became 6, 6 until the title CHECK became 7, 7 until
     // the caller fingerprint column became 8, 8 until the project id CHECK
-    // became 9, and 9 until the claim sweep's index became 10. The
+    // became 9, 9 until the claim sweep's index became 10, and 10 until the
+    // tombstone erase's index became 11. The
     // heal is still what the assertions above observe; this one only says the
     // ledger advanced past it.
     assert_eq!(
-        applied, 10,
+        applied, 11,
         "the fixture stopped at 4, so `apply` ran migration 5 and everything appended after it"
     );
 }
@@ -111,7 +112,7 @@ async fn a_second_apply_finds_nothing_pending() {
     w.migrate_to_head().await;
     assert_eq!(
         w.migrate_to_head().await,
-        10,
+        11,
         "a second apply finds nothing pending and stays at head"
     );
     assert_eq!(
@@ -221,5 +222,28 @@ async fn migration_10_indexes_task_write_created_at() {
     assert_eq!(
         (ten.version, ten.name.as_str()),
         (10, "task_write_created_index")
+    );
+}
+
+/// Migration 11 (stage B4): the tombstone erase's index on `task.deleted_at`.
+/// Without it every erase batch scans the table, and the sweep's `FORCE INDEX`
+/// names it.
+#[tokio::test]
+async fn migration_11_indexes_task_deleted_at() {
+    let w = World::fresh("td_mig11_index").await;
+    let rows = sqlx::query("SHOW INDEX FROM task WHERE Key_name = 'ix_task_deleted'")
+        .fetch_all(&w.pool)
+        .await
+        .expect("show index");
+    let columns: Vec<String> = rows
+        .iter()
+        .map(|r| sqlx::Row::try_get::<String, _>(r, "Column_name").expect("column"))
+        .collect();
+    assert_eq!(columns, ["deleted_at"]);
+    let set = yadgar_task_db::schema::migrations().expect("set");
+    let eleven = set.pending_after(10).next().expect("migration 11 exists");
+    assert_eq!(
+        (eleven.version, eleven.name.as_str()),
+        (11, "task_deleted_index")
     );
 }

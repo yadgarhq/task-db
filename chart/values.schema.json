@@ -132,11 +132,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 3650,
-          "description": "Days task-db keeps a soft-deleted task before its tombstone sweep erases the row (stage B4, ADR-1719, ADR-1721). ADR-1851 step 1: declared here as OPTIONAL so a parent chart can set it; no template reads it yet and values.yaml ships no default. Step 3 makes it required and renders RETENTION_TOMBSTONE_DAYS. Maximum 3650 is ten years."
+          "description": "Days task-db keeps a soft-deleted task before its tombstone sweep erases the row (stage B4, ADR-1719, ADR-1721). Rendered as RETENTION_TOMBSTONE_DAYS and read with no fallback. After the erase no operator can restore the task, every read answers as for an id that never existed, and the number is not reissued. R-b in the ADR-0705 list: schema required, no default in values.yaml; the estate sets it. Maximum 3650 is ten years."
         }
       },
       "additionalProperties": false,
-      "required": ["claimDays"]
+      "required": ["claimDays", "tombstoneDays"]
     },
     "server": {
       "type": "object",

@@ -1,10 +1,14 @@
-"""`retention.tombstoneDays`, declared OPTIONAL (ADR-1851 step 1, yaadgaar 1403).
+"""`retention.tombstoneDays`, REQUIRED (ADR-1851 step 3, stage B4, yaadgaar 1038).
 
-The key is in `retention.properties` so a parent chart can set it: the block has
-`additionalProperties: false`. It is NOT `required`, `values.yaml` ships no
-default, and no template reads it yet (step 3, task-db#237, makes it required
-and renders it). So here a values file with the key renders, one without it
-still renders, and a value outside 1..3650 is refused naming the key.
+Step 1 (task-db#238) declared the key optional, so the parent chart could set
+it while the `retention` block keeps `additionalProperties: false`. Step 3
+makes it required, with no default in `values.yaml`, rendered as
+`RETENTION_TOMBSTONE_DAYS`. So here a values file with the key in 1..3650
+renders, a value outside it is refused naming the key, and a render without
+the key is refused naming it.
+
+`test_tombstone_retention.py` checks the rendered variable;
+this file keeps step 1's schema cases, restated for step 3.
 
 Assertions name the key, never helm's own sentence, which differs across helm
 releases (see `test_values_schema.py`).
@@ -35,12 +39,12 @@ def render(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_the_schema_declares_the_key_optional_and_bounded() -> None:
+def test_the_schema_requires_the_key_and_bounds_it() -> None:
     block = json.loads((CHART / "values.schema.json").read_text())["properties"]["retention"]
     assert block["properties"][KEY]["type"] == "integer"
     assert block["properties"][KEY]["minimum"] == 1
     assert block["properties"][KEY]["maximum"] == 3650
-    assert KEY not in block["required"]
+    assert KEY in block["required"]
 
 
 def test_values_yaml_ships_no_default() -> None:
@@ -59,9 +63,10 @@ def test_the_bounds_render(days: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_a_values_file_without_the_key_still_renders() -> None:
-    result = render()
-    assert result.returncode == 0, result.stderr
+def test_an_absent_key_is_refused_at_render_naming_it() -> None:
+    result = render("--set", f"retention.{KEY}=null")
+    assert result.returncode != 0, "a render without the tombstone window succeeded"
+    assert KEY in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize("bad", ["0", "3651", "-1"])
@@ -75,9 +80,3 @@ def test_a_non_integer_is_refused_naming_it() -> None:
     result = render("--set-string", f"retention.{KEY}=thirty")
     assert result.returncode != 0
     assert KEY in result.stderr, result.stderr
-
-
-def test_the_render_does_not_consume_the_key_yet() -> None:
-    with_key = render("--set", f"retention.{KEY}=30")
-    without = render()
-    assert with_key.stdout == without.stdout

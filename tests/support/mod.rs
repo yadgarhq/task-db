@@ -865,6 +865,8 @@ pub fn boot_cleartext_env(db_name: &str, password_file: &Path) -> Vec<(String, S
         ),
         // Stage B1 (ADR-1841): the D9 claim replay window, no default.
         ("RETENTION_CLAIM_DAYS".to_string(), "30".to_string()),
+        // Stage B4 (ADR-1721): the tombstone erase window, no default.
+        ("RETENTION_TOMBSTONE_DAYS".to_string(), "30".to_string()),
         ("LISTEN".to_string(), "127.0.0.1:0".to_string()),
         ("METRICS_LISTEN".to_string(), "127.0.0.1:0".to_string()),
         ("LISTEN_TLS_ENABLED".to_string(), "0".to_string()),
@@ -1215,4 +1217,90 @@ impl World {
 pub fn engine_addr() -> (String, u16) {
     let (_, _, host, port) = parse_dsn(&dsn());
     (host, port)
+}
+
+/// `n` tombstones in `task`, in `P_A` as `U1`, numbered `first + 1 ..= first +
+/// n` and titled `<title><seq>`, soft-deleted `days` days before the engine's
+/// `NOW()`. One statement through the sequence engine, as [`seed_claims`].
+pub async fn seed_tombstones(pool: &MySqlPool, title: &str, first: u32, n: u64, days: u32) {
+    // AUDIT: `n` is a number in the calling test, never input.
+    let sql = format!(
+        "INSERT INTO task \
+           (id, project_id, owner_user_id, team_id, visibility, created_by, updated_by, \
+            number, title, body, status, tags, links, deleted_at) \
+         SELECT CONCAT('yadgar:task:tomb-', ?, seq), ?, ?, '', ?, ?, ?, ? + seq, \
+                CONCAT(?, seq), CONCAT('body of ', ?, seq), ?, '[]', '[]', \
+                NOW() - INTERVAL ? DAY \
+         FROM seq_1_to_{n}"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(title)
+        .bind(P_A)
+        .bind(U1)
+        .bind(Visibility::Private as i8)
+        .bind(U1)
+        .bind(U1)
+        .bind(first)
+        .bind(title)
+        .bind(title)
+        .bind(TaskStatus::Open as i8)
+        .bind(days)
+        .execute(pool)
+        .await
+        .expect("seed tombstones");
+}
+
+/// How many `task` rows carry a tombstone.
+pub async fn count_tombstones(pool: &MySqlPool) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM task WHERE deleted_at IS NOT NULL")
+        .fetch_one(pool)
+        .await
+        .expect("count tombstones")
+}
+
+/// Whether a `task` row with `id` exists at all, tombstoned or not.
+pub async fn row_exists(pool: &MySqlPool, id: &str) -> bool {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .expect("row exists");
+    n == 1
+}
+
+/// Move the tombstone of task `id` to `days` days before the engine's `NOW()`.
+pub async fn age_tombstone(pool: &MySqlPool, id: &str, days: u32) {
+    let done = sqlx::query(
+        "UPDATE task SET deleted_at = NOW() - INTERVAL ? DAY \
+         WHERE id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(days)
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("age tombstone");
+    assert_eq!(done.rows_affected(), 1, "one tombstone for task {id}");
+}
+
+impl World {
+    /// `DeleteTask(id, expect_version)` in `P_A` as `U1`, under the D9 key
+    /// `key` when one is given.
+    pub async fn delete_keyed(
+        &self,
+        id: &str,
+        expect_version: u64,
+        key: Option<&str>,
+    ) -> Result<DeleteTaskResponse, Status> {
+        self.db
+            .delete_task(Request::new(DeleteTaskRequest {
+                scope: self.scope(P_A, U1),
+                id: id.into(),
+                expect_version,
+                caller_fingerprint: vec![],
+                idempotency: key
+                    .map(|k| yadgar_task_db::pb::yadgar::common::v1::Idempotency { key: k.into() }),
+            }))
+            .await
+            .map(|r| r.into_inner())
+    }
 }
