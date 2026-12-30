@@ -48,6 +48,32 @@ async fn four_deadlocks_answer_unavailable() {
     assert_eq!(w.count_titled("never").await, 0);
 }
 
+/// 1020 (`ER_CHECKREAD`, a snapshot conflict, SQLSTATE HY000) shares the 1213
+/// budget (ADR-1616): two of them, then a clean attempt, answer OK.
+#[tokio::test]
+async fn two_snapshot_conflicts_then_a_commit_answers_ok() {
+    let w = world("td_dl_1020_two", &[1020, 1020]).await;
+    w.try_create(P_A, U1, "retried1020")
+        .await
+        .expect("OK after two 1020s");
+    assert_eq!(w.db.injected_left(), 0);
+    assert_eq!(w.count_titled("retried1020").await, 1);
+}
+
+/// 1020 on all four attempts answers `UNAVAILABLE`, not `INTERNAL`, and writes
+/// nothing. A fifth injected error stays unused.
+#[tokio::test]
+async fn four_snapshot_conflicts_answer_unavailable() {
+    let w = world("td_dl_1020_four", &[1020, 1020, 1020, 1020, 1020]).await;
+    let status = w
+        .try_create(P_A, U1, "never1020")
+        .await
+        .expect_err("4 snapshot conflicts");
+    assert_eq!(status.code(), tonic::Code::Unavailable, "{status:?}");
+    assert_eq!(w.db.injected_left(), 1, "exactly 4 attempts");
+    assert_eq!(w.count_titled("never1020").await, 0);
+}
+
 /// 1205 once: `UNAVAILABLE` at once, with no retry — the second injected error
 /// stays unused.
 #[tokio::test]

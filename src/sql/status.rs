@@ -5,14 +5,14 @@
 //! title CHECK's mapping took that file over the line ceiling.
 
 use tonic::Status;
-use yadgar_store::sqlstate::DEADLOCK_RETRIES;
+use yadgar_store::sqlstate::{classify, Contention, DEADLOCK_RETRIES};
 
 /// An engine error is never returned to the caller verbatim: it carries table
 /// names, column names and sometimes values. Logged here, generic on the wire.
 ///
 /// EXCEPT for the classes the caller can act on (ADR-1616):
 ///
-/// - **1213, a deadlock**, answers [`DEADLOCK`] as `ABORTED`, which is an
+/// - **1213, a deadlock, and 1020, a snapshot conflict**, answers [`DEADLOCK`] as `ABORTED`, which is an
 ///   INTERNAL marker and never reaches the wire: [`retrying`] runs the whole
 ///   transaction again, up to [`DEADLOCK_RETRIES`] times (1 try + 3 retries =
 ///   4 attempts in all), and then answers `UNAVAILABLE`. `ABORTED` used to be
@@ -78,43 +78,22 @@ fn deadlocked(status: &Status) -> bool {
 /// to keep `internal` under the cognitive-complexity ceiling once the title arm
 /// joined it.
 fn engine_status(e: &sqlx::Error, db: &dyn sqlx::error::DatabaseError) -> Option<Status> {
-    match contention(db) {
+    match classify(e) {
         Some(Contention::Deadlock) => {
             tracing::warn!(error = %e, "task-db deadlock; the transaction runs again");
             return Some(Status::aborted(DEADLOCK));
         }
-        Some(Contention::LockWait) => {
+        Some(Contention::LockTimeout) => {
             tracing::warn!(error = %e, "task-db lock wait timeout; the caller may retry");
             return Some(Status::unavailable(
                 "a row this write needs was held too long — retry",
             ));
         }
-        None => {}
+        _ => {}
     }
     title_check_failed(db).then(|| {
         Status::invalid_argument("a task title is at most 128 characters (Unicode code points)")
     })
-}
-
-enum Contention {
-    Deadlock,
-    LockWait,
-}
-
-/// Which lock contention an engine error is, if any.
-///
-/// 1213 is ER_LOCK_DEADLOCK (SQLSTATE 40001) and 1205 ER_LOCK_WAIT_TIMEOUT,
-/// which reports HY000 and is only identifiable by its number.
-fn contention(db: &dyn sqlx::error::DatabaseError) -> Option<Contention> {
-    let number = db
-        .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
-        .map(|e| e.number());
-    match number {
-        Some(1205) => Some(Contention::LockWait),
-        Some(1213) => Some(Contention::Deadlock),
-        _ if db.code().as_deref() == Some("40001") => Some(Contention::Deadlock),
-        _ => None,
-    }
 }
 
 /// Whether an engine error is migration 7's title CHECK failing.
