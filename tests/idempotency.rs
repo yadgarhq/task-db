@@ -37,7 +37,7 @@
 mod support;
 
 use prost::Message as _;
-use support::{World, P_A, U1, U2};
+use support::{World, P_A, P_B, U1, U2};
 use tonic::Request;
 use yadgar_task_db::pb::yadgar::common::v1::{Idempotency, Meta};
 use yadgar_task_db::pb::yadgar::task::v1::task_db_service_server::TaskDbService as _;
@@ -172,6 +172,64 @@ async fn the_same_key_from_another_user_is_a_different_write() {
 
     assert_ne!(mine.meta.expect("meta").id, theirs.meta.expect("meta").id);
     assert_eq!(w.count_titled("theirs").await, 1);
+}
+
+/// **THE PROJECT HALF OF THE CLAIM'S KEY, ON THE PATHS THAT READ IT.** A claim
+/// is found by `(project_id, user_id, idem_key)`. The tests above vary the user;
+/// none varies the project, so the `project_id = ?` of `replay`'s SELECT and
+/// of `record`'s UPDATE could be dropped with every test still green (store#104
+/// found the same gap in `yadgar_store::idem`).
+///
+/// A literal "the same key in another project is a fresh write" test cannot
+/// close it. That call INSERTs under a different primary key, succeeds, and
+/// never reaches `replay`. So the OTHER project claims and records FIRST, then
+/// the project under test does, and then BOTH replay: each replay must return
+/// the answer its own project recorded.
+///
+/// **THE MUTATIONS THAT RED IT:** `replay`'s `project_id = ?` becomes
+/// `? IS NOT NULL` (the SELECT matches both rows, so one project is handed
+/// the other's task or a refusal); `record`'s `project_id = ?` becomes
+/// `? IS NOT NULL` (the UPDATE overwrites both rows with the last answer, so
+/// the first project's replay returns the second's task).
+#[tokio::test]
+async fn replay_and_record_are_scoped_by_project() {
+    let w = World::fresh("td_idem_project_scoped").await;
+    let req = |project: &str| CreateTaskRequest {
+        scope: w.scope(project, U1),
+        task: a_task("same payload"),
+        idempotency: key("one-key"),
+    };
+
+    // P_B first: its row is the "other" row that exists before P_A claims.
+    let in_b =
+        w.db.create_task(Request::new(req(P_B)))
+            .await
+            .expect("first in b")
+            .into_inner();
+    let in_a =
+        w.db.create_task(Request::new(req(P_A)))
+            .await
+            .expect("the same user and key in another project is its own write")
+            .into_inner();
+    assert_ne!(
+        in_a.meta.as_ref().expect("meta").id,
+        in_b.meta.as_ref().expect("meta").id
+    );
+
+    let replay_a =
+        w.db.create_task(Request::new(req(P_A)))
+            .await
+            .expect("replay in a")
+            .into_inner();
+    let replay_b =
+        w.db.create_task(Request::new(req(P_B)))
+            .await
+            .expect("replay in b")
+            .into_inner();
+
+    assert_eq!(replay_a, in_a, "a's replay returns what a recorded");
+    assert_eq!(replay_b, in_b, "b's replay returns what b recorded");
+    assert_eq!(w.count_titled("same payload").await, 2);
 }
 
 /// A key reused across operations is a client bug, and the stored outcome is the
