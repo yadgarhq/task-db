@@ -612,6 +612,10 @@ fn an_absent_listener_limit_refuses_naming_the_variable_and_the_chart_key() {
             "LISTEN_MAX_HEADER_LIST_BYTES",
             "server.limits.maxHeaderListBytes",
         ),
+        (
+            "LISTEN_MAX_CONNECTION_AGE_SECS",
+            "server.limits.maxConnectionAgeSeconds",
+        ),
     ] {
         let error = boot::limits(|key| {
             LIMIT_VARS
