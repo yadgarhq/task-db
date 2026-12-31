@@ -25,10 +25,6 @@ struct Limit {
     key: &'static str,
     var: &'static str,
     default: u64,
-    /// `None` for `maxConnectionAgeSeconds` until the lifecycle pin carries
-    /// `ServerLimits::MAX_CONNECTION_AGE_SECS` (yadgarhq/lifecycle#78, v0.4.0);
-    /// `the_connection_age_schema_bounds_are_the_literal_range` holds its bounds
-    /// meanwhile, and the pin-bump PR replaces the `None` with the const.
     range: Option<RangeInclusive<u64>>,
 }
 
@@ -62,7 +58,7 @@ fn limits() -> [Limit; 5] {
             key: "maxConnectionAgeSeconds",
             var: "LISTEN_MAX_CONNECTION_AGE_SECS",
             default: 1800,
-            range: None,
+            range: Some(ServerLimits::MAX_CONNECTION_AGE_SECS),
         },
     ]
 }
@@ -186,8 +182,8 @@ fn the_schema_bounds_are_the_librarys_range() {
     }
 }
 
-/// `maxConnectionAgeSeconds` has no library const to compare with yet (see
-/// `Limit::range`), so its range is pinned as a literal: ADR-1006, 1..=86400.
+/// `maxConnectionAgeSeconds`'s range is also pinned as a literal: ADR-1006,
+/// 1..=86400.
 #[test]
 fn the_connection_age_schema_bounds_are_the_literal_range() {
     assert_eq!(schema_u64("maxConnectionAgeSeconds", "minimum"), 1);
