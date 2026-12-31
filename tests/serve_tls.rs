@@ -951,7 +951,7 @@ async fn a_certificate_and_a_key_that_do_not_match_refuse_the_boot() {
 /// the `Debug` of a `#[non_exhaustive]`, `Copy` enum (`:121-133`). The colon in
 /// front of it is rustls's own punctuation, not a join this walk performed.
 /// Reading a layer boundary out of a colon in rendered output is exactly the
-/// mistake ADR-0591 exists to stop, and the correction came from reading the two
+/// mistake this test exists to stop, and the correction came from reading the two
 /// crates rather than from anything CI reported.
 ///
 /// So the assertion below is on the DELIBERATE `Display` string and NOT on that

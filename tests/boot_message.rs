@@ -358,7 +358,7 @@ fn a_bad_tombstone_window_names_the_variable_and_the_chart_key() {
     }
 }
 
-/// yaadgaar #1486 (ADR-0591): the rotation schedule's refusal keeps its cause
+/// yaadgaar #1486 (ledger 590, 733): the rotation schedule's refusal keeps its cause
 /// out of `Display` (it is the `source`), so the binary must walk the chain. A
 /// poll interval of `60s` is refused naming the knob AND the parse reason,
 /// which prints exactly once.
