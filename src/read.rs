@@ -113,6 +113,10 @@ impl TaskDb {
             // sort key and a page boundary is a value rather than a count —
             // which is what keeps a row from being skipped or repeated when the
             // set changes between pages.
+            // The token is a plain id bound. The estate smoke C-10
+            // (`listing_token` in estate `crates/front/src/lib.rs`) derives
+            // `page_token` from the created id, so anyone making the token
+            // opaque or signed must update that smoke too.
             sql.push_str(" AND id > ?");
         }
         // One more than asked for, purely to learn whether a next page exists.
