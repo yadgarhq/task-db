@@ -436,3 +436,27 @@ fn the_override_is_keyed_on_the_records_team_not_the_callers() {
         "an owner who left the team must still get their record's policy"
     );
 }
+
+/// A refusal names no team (yaadgaar 685). `owner_reach` resolves EVERY team
+/// the setting names, so the team whose entry holds the zero need not be the
+/// caller's own, and its id must not travel in the message.
+#[test]
+fn a_refusal_for_a_team_entry_does_not_name_the_team() {
+    const LEAKED: &str = "team-of-another-tenant";
+    let setting = Some(org(
+        SettingValue::On,
+        false,
+        &[(LEAKED, SettingValue::Unspecified)],
+    ));
+    let err = owner_reach(&setting)
+        .err()
+        .expect("a zero team entry refuses the whole read");
+    assert_eq!(err.code(), Code::InvalidArgument);
+    assert!(
+        !err.message().contains(LEAKED),
+        "the refusal names the team: {}",
+        err.message()
+    );
+    let err = resolve(&setting, LEAKED).expect_err("the same entry refuses a direct resolve");
+    assert!(!err.message().contains(LEAKED), "{}", err.message());
+}
