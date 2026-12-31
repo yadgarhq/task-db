@@ -90,7 +90,12 @@ pub fn resolve(
         // is declared impossible by the write path and is still representable
         // on the wire, and a resolution that trusts its input is a resolution
         // whose correctness lives somewhere else.
-        Some(&entry) => stated(entry, &format!("team {record_team}")),
+        Some(&entry) => stated(entry, "a team").inspect_err(|_| {
+            // THE TEAM ID STAYS IN THE LOG, NOT IN THE REFUSAL (yaadgaar 685).
+            // `owner_reach` resolves every team the setting names, so this
+            // team need not be the caller's own.
+            tracing::warn!(team = record_team, "a team override states no value");
+        }),
         None => Ok(org_value),
     }
 }
