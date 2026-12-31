@@ -18,7 +18,7 @@ use tonic::transport::Server;
 pub use yadgar_lifecycle::serve_tls::{
     ClientAuth, ServeTlsError, ServerLimits, ServerLimitsError, ServerTls, LISTEN,
 };
-// THE ONE ERROR-CHAIN FLATTENER FOR THE ESTATE (ADR-0591).
+// THE ONE ERROR-CHAIN FLATTENER FOR THE ESTATE (ledger 590, 733).
 use yadgar_telemetry::diagnose::chain;
 
 /// The values block this module's listener keys render from. Every refusal
@@ -80,13 +80,13 @@ pub fn limits(lookup: impl Fn(&str) -> Option<String>) -> Result<ServerLimits, S
 /// The sentence `main` prints for a limits refusal. Lifecycle's `Display`
 /// already names the variable and the chart value and carries no `source`, so
 /// the flattener adds nothing; it is used for the one path every refusal in
-/// this binary takes (ADR-0591).
+/// this binary takes (ledger 590, 733).
 pub fn limits_refusal(error: &ServerLimitsError) -> String {
     chain(error)
 }
 
 /// The sentence `main` prints for a listener refusal: the WHOLE source chain,
-/// through the estate's one flattener (ADR-0591).
+/// through the estate's one flattener (ledger 590, 733).
 ///
 /// lifecycle keeps tonic's error as `Unusable`'s SOURCE, and tonic's own
 /// `Display` is the two words `transport error` — so the reason (rustls's
