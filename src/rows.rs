@@ -1,5 +1,6 @@
 //! One row, one `Task`.
 
+use prost_types::Timestamp;
 use sqlx::types::Json;
 use sqlx::Row;
 use tonic::Status;
@@ -10,8 +11,23 @@ use crate::sql::internal;
 
 /// Named once, so the two read paths cannot drift into selecting different
 /// columns and `row_to_task` cannot ask for one that a statement forgot.
-pub const COLUMNS: &str =
-    "id, version, project_id, owner_user_id, number, title, body, status, tags, links";
+///
+/// Every record field `Meta` documents that this table keeps is read back
+/// (yaadgaar #1536). It used to stop at `owner_user_id`, so every read said
+/// `visibility = VISIBILITY_UNSPECIFIED` — a value common.proto says is never
+/// stored — and `team_id = ""`, even for a TEAM task.
+///
+/// `created_at` is a `TIMESTAMP`, converted in SQL because this crate builds
+/// sqlx with no date feature. `UNIX_TIMESTAMP` of a `TIMESTAMP` column does not
+/// depend on the session time zone, and the cast fixes the type at BIGINT.
+///
+/// **`updated_at` is NOT read.** No write path sets the column — `update`
+/// moves `updated_by` and `version` only, and the schema has no `ON UPDATE` —
+/// so it always equals `created_at`. Returning it would report the creation
+/// time as the last edit; absent is the honest answer until a write moves it.
+pub const COLUMNS: &str = "id, version, project_id, owner_user_id, team_id, visibility, \
+     created_by, updated_by, CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_s, \
+     number, title, body, status, tags, links";
 
 pub fn row_to_task(row: &sqlx::mysql::MySqlRow) -> Result<Task, Status> {
     let strings = |name| {
@@ -25,6 +41,14 @@ pub fn row_to_task(row: &sqlx::mysql::MySqlRow) -> Result<Task, Status> {
             version: row.try_get("version").map_err(internal)?,
             project_id: row.try_get("project_id").map_err(internal)?,
             owner_user_id: row.try_get("owner_user_id").map_err(internal)?,
+            team_id: row.try_get("team_id").map_err(internal)?,
+            visibility: i32::from(row.try_get::<i8, _>("visibility").map_err(internal)?),
+            created_by: row.try_get("created_by").map_err(internal)?,
+            updated_by: row.try_get("updated_by").map_err(internal)?,
+            created_at: Some(Timestamp {
+                seconds: row.try_get("created_s").map_err(internal)?,
+                nanos: 0,
+            }),
             ..Default::default()
         }),
         number: row.try_get("number").map_err(internal)?,
