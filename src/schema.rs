@@ -47,6 +47,7 @@ fn all() -> Vec<Migration> {
         task_write_created_index(),
         task_deleted_index(),
         exact_ids_and_claim_keys(),
+        team_id_at_most_96(),
     ]
 }
 
@@ -412,6 +413,40 @@ fn exact_ids_and_claim_keys() -> Migration {
                                        COLLATE utf8mb4_nopad_bin NOT NULL,
                   MODIFY idem_key      VARCHAR(255) CHARACTER SET utf8mb4
                                        COLLATE utf8mb4_nopad_bin NOT NULL"
+            .into(),
+    }
+}
+
+/// `task.team_id` holds every legal team id (yaadgaar #1523).
+///
+/// A team id is `yadgar:team:` plus a name of up to 63 characters: 75 code
+/// points. iam-db's `iam_team.id` and the `Scope.team_ids` bound
+/// (`sql::MAX_TEAM_ID`) are 96. Migration 1 made this column 64, so a team
+/// whose name is longer than 52 characters could not own a TEAM task. 96, not
+/// 75: the column then holds every id the scope check admits, and a later
+/// change to the name rule needs no second migration.
+///
+/// **THE MODIFY RESTATES MIGRATION 12'S DEFINITION** with only the width
+/// changed: `utf8mb4`, `utf8mb4_nopad_bin`, `NOT NULL DEFAULT ''`. A MODIFY
+/// that left out the collation would put the column back on the server
+/// default, which folds case and pads spaces (ADR-1808).
+///
+/// **WIDENING LOSES NOTHING.** Every stored value is at most 64 code points and
+/// fits. The length prefix is two bytes at 64 and at 96 characters (256 and
+/// 384 bytes in utf8mb4), and the column is in no index or CHECK. A MODIFY to
+/// the definition a column already has succeeds again, so a boot that stops
+/// before the ledger records 13 re-applies it cleanly.
+///
+/// **THE ARGOCD GATE HOLDS THIS RELEASE.** E4 (ADR-1099) admits no `ALTER
+/// TABLE ... MODIFY`, so the pin that carries this needs a hand pin with a
+/// NEEDS-HUMAN ack, as migrations 9 and 12 did.
+fn team_id_at_most_96() -> Migration {
+    Migration {
+        version: 13,
+        name: "team_id_at_most_96".into(),
+        sql: "ALTER TABLE task
+                  MODIFY team_id VARCHAR(96) CHARACTER SET utf8mb4
+                                 COLLATE utf8mb4_nopad_bin NOT NULL DEFAULT ''"
             .into(),
     }
 }

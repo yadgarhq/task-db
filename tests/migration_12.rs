@@ -21,12 +21,13 @@ use yadgar_task_db::pb::yadgar::task::v1::*;
 
 /// `(table, column, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT)` for every
 /// column migration 12 moves. `COLUMN_DEFAULT` is as MariaDB reports it: a
-/// quoted literal, or `None` for no default.
+/// quoted literal, or `None` for no default. The set is built to head, so
+/// `team_id` is the width migration 13 gives it.
 const MOVED: [(&str, &str, &str, &str, Option<&str>); 10] = [
     ("task", "id", "varchar(96)", "NO", None),
     ("task", "project_id", "varchar(255)", "NO", None),
     ("task", "owner_user_id", "varchar(64)", "NO", None),
-    ("task", "team_id", "varchar(64)", "NO", Some("''")),
+    ("task", "team_id", "varchar(96)", "NO", Some("''")),
     ("task", "created_by", "varchar(64)", "NO", None),
     ("task", "updated_by", "varchar(64)", "NO", None),
     ("task_counter", "project_id", "varchar(255)", "NO", None),
@@ -138,7 +139,7 @@ async fn migration_12_keeps_the_rows_and_the_constraints() {
         .await
         .expect("seed counters");
 
-    assert_eq!(w.migrate_to_head().await, 12);
+    assert_eq!(w.migrate_to_head().await, 13);
 
     for id in [&a, &b] {
         assert!(support::row_exists(&w.pool, id).await, "{id} survives");

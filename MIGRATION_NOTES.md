@@ -62,3 +62,21 @@ once the rows are fixed.
 it runs. Measured on a 2-CPU MariaDB 11.8.9 container: 100,000 `task` rows
 (1.5 KB body each) took 1.9 s; 100,000 `task_write` rows took 5.1 s. The
 estate's row counts are not known here.
+
+## Migration 13: `task.team_id` is VARCHAR(96) (yaadgaar #1523)
+
+Migration 13 (`team_id_at_most_96`) widens `task.team_id` from 64 to 96
+characters. Character set (`utf8mb4`), collation (`utf8mb4_nopad_bin`),
+nullability and default (`''`) stay as migration 12 left them. A legal team
+id is up to 75 code points, and iam-db's `iam_team.id` and the
+`Scope.team_ids` bound are 96.
+
+**The argocd gate holds this release.** The E4 classifier (ADR-1099) admits
+no `ALTER TABLE ... MODIFY` (checked against argocd `origin/main`: "ALTER
+TABLE clause MODIFY is not ADD COLUMN"). The pin needs a hand pin with a
+NEEDS-HUMAN ack, as migrations 9 and 12 did. Checksum:
+`6447d9210e481c01620b76be894bc38e3889ad42f407eb82bf5177ba455452a5`.
+
+**No release gate.** Every stored value is at most 64 characters and fits.
+The column is in no index or CHECK. Undo: none; `yadgar-store` refuses to
+boot an older binary against a database at 13.
