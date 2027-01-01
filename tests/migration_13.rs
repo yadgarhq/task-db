@@ -35,8 +35,8 @@ fn longest_real() -> String {
 /// caller whose team is the id's first 64 code points does not: the arm
 /// matches the whole id, never a truncated one.
 ///
-/// `GetTask` returns no `meta.team_id` (`rows::COLUMNS` selects none), so the
-/// stored value is read from the column, and the read proves the arm's match.
+/// The column is read directly to show it holds the id whole, and `GetTask`
+/// returns the same id in `meta.team_id` (yaadgaar #1536).
 #[tokio::test]
 async fn a_team_task_with_the_widest_team_id_round_trips() {
     let w = World::fresh("td_m13_round_trip").await;
@@ -50,6 +50,11 @@ async fn a_team_task_with_the_widest_team_id_round_trips() {
             .await
             .expect("a member of the team reads the TEAM task");
         assert_eq!(seen.title, "team task");
+        assert_eq!(
+            seen.meta.expect("meta").team_id,
+            team,
+            "the read returns it whole"
+        );
 
         let prefix: String = team.chars().take(64).collect();
         let refused = w
