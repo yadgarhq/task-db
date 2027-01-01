@@ -34,6 +34,11 @@ pub fn scope_of(scope: &Option<Scope>) -> Result<&Scope, Status> {
     Ok(scope)
 }
 
+/// `Scope.user_id`, in code points: `task.owner_user_id` is VARCHAR(64).
+pub const MAX_USER_ID: usize = 64; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
+/// `Scope.project_id` and each `Scope.project_ids` entry, in code points:
+/// `task.project_id` is VARCHAR(255).
+pub const MAX_PROJECT_ID: usize = 255; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
 /// Entries in `Scope.team_ids` (yaadgaar 1312).
 pub const MAX_TEAM_IDS: usize = 256; // ADR-0569-EXCEPTION(CB): contract bound, not a knob.
 /// One `Scope.team_ids` entry, in code points. A legal team id is
@@ -48,8 +53,21 @@ pub const MAX_INSTANCE_ID: usize = 128; // ADR-0569-EXCEPTION(CB): contract boun
 /// The caller-supplied scope strings no column bounds, checked before any
 /// connection is taken. Each refusal is `INVALID_ARGUMENT` naming the field.
 /// Lengths count code points, never bytes.
+///
+/// DEMAND WHAT YOU READ (ADR-1921, stated in common.proto `Scope` since proto
+/// v21.0.0): every RPC reads `user_id` (the owner stamp, the PRIVATE rung, the
+/// delete owner test, the idempotency claim key), so an empty one is refused —
+/// otherwise every empty-user caller would share one identity. An unknown but
+/// well-formed user id is not refused.
 fn scope_widths(scope: &Scope) -> Result<(), Status> {
+    if scope.user_id.is_empty() {
+        return Err(Status::invalid_argument(
+            "scope.user_id is required and is attested by the gateway",
+        ));
+    }
+    width("scope.user_id", &scope.user_id, MAX_USER_ID)?;
     project_id_is_urn(&scope.project_id)?;
+    width("scope.project_id", &scope.project_id, MAX_PROJECT_ID)?;
     width("scope.request_id", &scope.request_id, MAX_REQUEST_ID)?;
     width("scope.instance_id", &scope.instance_id, MAX_INSTANCE_ID)?;
     if scope.team_ids.len() > MAX_TEAM_IDS {
@@ -59,6 +77,12 @@ fn scope_widths(scope: &Scope) -> Result<(), Status> {
         )));
     }
     for team in &scope.team_ids {
+        // An empty entry would match every `team_id = ''` row (ADR-1921).
+        if team.is_empty() {
+            return Err(Status::invalid_argument(
+                "scope.team_ids holds an empty entry; every entry is a team id",
+            ));
+        }
         width("scope.team_ids", team, MAX_TEAM_ID)?;
     }
     Ok(())
@@ -113,6 +137,17 @@ fn read_set_of(scope: &Scope) -> Result<Vec<String>, Status> {
             "scope.project_ids holds {} ids; at most {MAX_PROJECT_IDS} are allowed",
             set.len()
         )));
+    }
+    // Every entry is bound into `project_id IN (...)`, so each is a project URN
+    // within the column, as `scope.project_id` is (ADR-1921).
+    for entry in set {
+        if !entry.starts_with(PROJECT_URN_PREFIX) {
+            return Err(Status::invalid_argument(format!(
+                "scope.project_ids holds an entry that is not a project id starting with \
+                 \"{PROJECT_URN_PREFIX}\""
+            )));
+        }
+        width("scope.project_ids", entry, MAX_PROJECT_ID)?;
     }
     if !set.contains(&scope.project_id) {
         return Err(Status::invalid_argument(
