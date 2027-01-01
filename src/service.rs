@@ -32,6 +32,10 @@ pub struct TaskDb {
     pub(crate) pool: MySqlPool,
     #[cfg(feature = "test-support")]
     injected: std::sync::Mutex<std::collections::VecDeque<u16>>,
+    /// How many refusals the write path classified (`test-support` only), so a
+    /// test can show the success path never enters the classifier.
+    #[cfg(feature = "test-support")]
+    classified: std::sync::atomic::AtomicUsize,
 }
 
 impl TaskDb {
@@ -40,6 +44,8 @@ impl TaskDb {
             pool,
             #[cfg(feature = "test-support")]
             injected: std::sync::Mutex::default(),
+            #[cfg(feature = "test-support")]
+            classified: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -67,6 +73,21 @@ impl TaskDb {
     #[cfg(feature = "test-support")]
     pub fn injected_left(&self) -> usize {
         self.injected.lock().expect("injected").len()
+    }
+
+    /// How many refused writes entered the refusal classifier
+    /// (`test-support` only).
+    #[cfg(feature = "test-support")]
+    pub fn refusals_classified(&self) -> usize {
+        self.classified.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Count one entry into the refusal classifier. A no-op in every build
+    /// without `test-support`.
+    pub(crate) fn note_classified(&self) {
+        #[cfg(feature = "test-support")]
+        self.classified
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Answer the next injected error inside `tx`, if any. A no-op in every
