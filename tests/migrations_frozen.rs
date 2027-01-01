@@ -15,7 +15,7 @@
 
 use yadgar_task_db::schema;
 
-const FROZEN: [(u64, &str, &str); 11] = [
+const FROZEN: [(u64, &str, &str); 12] = [
     (
         1,
         "create_task",
@@ -70,6 +70,11 @@ const FROZEN: [(u64, &str, &str); 11] = [
         11,
         "task_deleted_index",
         "a0e9ac2505f86d3e3e3d9a33e68343a0b4c82f4cdfdc0c9137f67f22b8c77345",
+    ),
+    (
+        12,
+        "exact_ids_and_claim_keys",
+        "14618e99f49ba1c43376e59a4d223ad5831174aef15b6144e51df6354b8c8683",
     ),
 ];
 

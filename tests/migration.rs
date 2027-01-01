@@ -85,12 +85,13 @@ async fn migration_5_heals_only_the_values_the_enum_forbids() {
     // about, so the number moves whenever one is appended — it was 5 until the
     // fingerprint column became 6, 6 until the title CHECK became 7, 7 until
     // the caller fingerprint column became 8, 8 until the project id CHECK
-    // became 9, 9 until the claim sweep's index became 10, and 10 until the
-    // tombstone erase's index became 11. The
+    // became 9, 9 until the claim sweep's index became 10, 10 until the
+    // tombstone erase's index became 11, and 11 until the byte-exact
+    // collation became 12. The
     // heal is still what the assertions above observe; this one only says the
     // ledger advanced past it.
     assert_eq!(
-        applied, 11,
+        applied, 12,
         "the fixture stopped at 4, so `apply` ran migration 5 and everything appended after it"
     );
 }
@@ -112,7 +113,7 @@ async fn a_second_apply_finds_nothing_pending() {
     w.migrate_to_head().await;
     assert_eq!(
         w.migrate_to_head().await,
-        11,
+        12,
         "a second apply finds nothing pending and stays at head"
     );
     assert_eq!(

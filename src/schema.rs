@@ -46,6 +46,7 @@ fn all() -> Vec<Migration> {
         task_project_is_id(),
         task_write_created_index(),
         task_deleted_index(),
+        exact_ids_and_claim_keys(),
     ]
 }
 
@@ -348,5 +349,69 @@ fn task_deleted_index() -> Migration {
         version: 11,
         name: "task_deleted_index".into(),
         sql: "CREATE INDEX IF NOT EXISTS ix_task_deleted ON task (deleted_at)".into(),
+    }
+}
+
+/// Task ids, project ids, user ids and claim keys compare byte for byte
+/// (ADR-1808, yaadgaar #1489; supersedes #1054).
+///
+/// Migrations 1, 3 and 4 gave no column a collation, so each took the server
+/// default, `utf8mb4_uca1400_ai_ci`: it folds case and accents and is PAD
+/// SPACE. So `'k'` and `'k '` were one claim key, and the second write
+/// replayed the first one's answer; and a task id in another case, or with a
+/// trailing space, matched the stored row.
+///
+/// **`utf8mb4_nopad_bin`, NOT `utf8mb4_bin`.** `utf8mb4_bin` is PAD SPACE in
+/// MariaDB (`'k ' = 'k'` is true, measured on 11.8.9). The NO PAD binary
+/// collation compares the bytes and nothing else. Each MODIFY restates the
+/// column's type, nullability and default exactly as its migration wrote it.
+///
+/// **NO KEY CAN COLLIDE.** The old collation is looser than the new one: two
+/// values it held apart, the new one holds apart too. Values it called equal
+/// were already one row in every PRIMARY KEY and UNIQUE, so each stays
+/// unique. The other columns are in no unique key.
+///
+/// **MIGRATION 9'S CHECKS ARE RE-VALIDATED.** MariaDB copies the table and
+/// checks `ck_task_project_id` and `ck_task_counter_project_id` on every row.
+/// Under this collation `LIKE 'yadgar:project:%'` is case-sensitive, so a row
+/// whose prefix is in another case fails the migration and boot refuses. No
+/// writer stores one: task-db refuses a scope without the lower-case prefix.
+///
+/// **SAFE TO RE-RUN, SO NO GUARD.** DDL is not transactional, so a boot can
+/// alter `task` and stop before the ledger records 12. Unlike migration 9's
+/// `ADD CONSTRAINT`, a MODIFY to the definition a column already has succeeds
+/// again, so the next boot re-applies this cleanly.
+///
+/// **THE ARGOCD GATE HOLDS THIS RELEASE.** E4 (ADR-1099) admits no `ALTER
+/// TABLE ... MODIFY` and no multi-statement migration, so the pin that
+/// carries this needs a hand pin with a NEEDS-HUMAN ack, as migration 9 did.
+fn exact_ids_and_claim_keys() -> Migration {
+    Migration {
+        version: 12,
+        name: "exact_ids_and_claim_keys".into(),
+        sql: "ALTER TABLE task
+                  MODIFY id            VARCHAR(96)  CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL,
+                  MODIFY project_id    VARCHAR(255) CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL,
+                  MODIFY owner_user_id VARCHAR(64)  CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL,
+                  MODIFY team_id       VARCHAR(64)  CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL DEFAULT '',
+                  MODIFY created_by    VARCHAR(64)  CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL,
+                  MODIFY updated_by    VARCHAR(64)  CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL;
+              ALTER TABLE task_counter
+                  MODIFY project_id    VARCHAR(255) CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL;
+              ALTER TABLE task_write
+                  MODIFY project_id    VARCHAR(255) CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL,
+                  MODIFY user_id       VARCHAR(64)  CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL,
+                  MODIFY idem_key      VARCHAR(255) CHARACTER SET utf8mb4
+                                       COLLATE utf8mb4_nopad_bin NOT NULL"
+            .into(),
     }
 }
