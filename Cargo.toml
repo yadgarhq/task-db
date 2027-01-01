@@ -122,7 +122,7 @@ uuid = { version = "1", features = ["v7"] }
 # tonic's `channel` feature. Every one was already in Cargo.lock through the
 # dev side, so the lock file moves only dial's own source line. This binary
 # still dials nothing.
-yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.2" }
+yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.7" }
 # THE CLAIM SWEEP (stage B1, ADR-1721 BGQ8). The shared crate owns the loop,
 # the READ COMMITTED batch, the 1213/1205 policy, the metrics and the
 # shutdown; `src/sweep.rs` supplies only the statement and the spec. The
