@@ -833,7 +833,7 @@ TYPED_ON_PURPOSE: dict[str, dict[str, Any]] = {
     # Stage B4 (ADR-1721): the tombstone erase window, R-b, no default.
     "retention.tombstoneDays": {"type": "integer", "minimum": 1, "maximum": 3650},
     "server.limits.maxConcurrentStreams": {"type": "integer", "minimum": 1, "maximum": 10000},
-    "server.limits.keepaliveIntervalSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+    "server.limits.keepaliveIntervalSeconds": {"type": "integer", "minimum": 2, "maximum": 3600},
     "server.limits.keepaliveTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 600},
     "server.limits.maxHeaderListBytes": {"type": "integer", "minimum": 1024, "maximum": 1048576},
     "server.limits.maxConnectionAgeSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
