@@ -21,13 +21,12 @@ use crate::sql::internal;
 /// sqlx with no date feature. `UNIX_TIMESTAMP` of a `TIMESTAMP` column does not
 /// depend on the session time zone, and the cast fixes the type at BIGINT.
 ///
-/// **`updated_at` is NOT read.** No write path sets the column — `update`
-/// moves `updated_by` and `version` only, and the schema has no `ON UPDATE` —
-/// so it always equals `created_at`. Returning it would report the creation
-/// time as the last edit; absent is the honest answer until a write moves it.
+/// `updated_at` is read the same way. Migration 1 declares it
+/// `ON UPDATE CURRENT_TIMESTAMP`, and every `update` moves `version`, so the
+/// column moves on each edit (yaadgaar #1539). It has second precision.
 pub const COLUMNS: &str = "id, version, project_id, owner_user_id, team_id, visibility, \
      created_by, updated_by, CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_s, \
-     number, title, body, status, tags, links";
+     CAST(UNIX_TIMESTAMP(updated_at) AS SIGNED) AS updated_s, number, title, body, status, tags, links";
 
 pub fn row_to_task(row: &sqlx::mysql::MySqlRow) -> Result<Task, Status> {
     let strings = |name| {
@@ -47,6 +46,10 @@ pub fn row_to_task(row: &sqlx::mysql::MySqlRow) -> Result<Task, Status> {
             updated_by: row.try_get("updated_by").map_err(internal)?,
             created_at: Some(Timestamp {
                 seconds: row.try_get("created_s").map_err(internal)?,
+                nanos: 0,
+            }),
+            updated_at: Some(Timestamp {
+                seconds: row.try_get("updated_s").map_err(internal)?,
                 nanos: 0,
             }),
             ..Default::default()
