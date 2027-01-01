@@ -22,32 +22,13 @@ use crate::txn;
 // three RPCs and the statements they run.
 mod mask;
 mod payload;
+// WHY a refused write was refused: the reads that run on the refusal path
+// only, and the two refusal messages (yaadgaar 154).
+mod refusal;
 
 use mask::fields_of;
 use payload::Payload;
-
-/// What `UpdateTask` says when its compare-and-set matches no row.
-///
-/// **THE ADVICE IS THE LOAD-BEARING HALF, AND ENFORCEMENT BROKE IT.** The
-/// message used to end "re-read and retry", which was followable while the
-/// three causes agreed: a caller who could not edit a record could not read it
-/// either, so the re-read failed and the caller stopped. ADR-0522 grants an
-/// owner outside the team of their own record the READ and deliberately does
-/// not widen the edit ([`Reach::predicate`] carries no ADR-0522 arm), so the
-/// re-read now succeeds and returns the SAME version. A caller obeying the old
-/// advice re-sent an identical request forever.
-///
-/// So the advice is CONDITIONAL on something the caller can observe, and it
-/// covers every outcome a re-read has: the version moved, the version did not,
-/// or there was nothing to return. Only the first is worth retrying.
-///
-/// **IT NAMES A THIRD CAUSE AND CONFIRMS NONE OF THEM.** Three disjuncts
-/// disclose no more than two did: a caller who reaches the record already knows
-/// it exists, and one who does not gets `NOT_FOUND` from the re-read. Whether
-/// the row is there is not decidable from this string.
-const UPDATE_REFUSED: &str = "version mismatch, no such task in this scope, or a task this \
-     caller may read but not edit. Re-read: if the version has moved, retry with the new one. \
-     If the read returns the same version, or returns nothing, retrying will fail identically.";
+use refusal::Verb;
 
 impl TaskDb {
     pub(crate) async fn create(
@@ -209,12 +190,12 @@ impl TaskDb {
         // statement earlier. The two conditions are identical — same id, same
         // version, same reach, same `deleted_at` — so a caller cannot tell
         // which statement refused, and both render `UPDATE_REFUSED`. It is a
-        // constant rather than two literals for exactly that reason: the
-        // indistinguishability is the property, and two literals are two places
-        // for it to stop being true.
+        // single function rather than two literals for exactly that reason:
+        // the indistinguishability is the property, and two copies are two
+        // places for it to stop being true. [`TaskDb::refused`] also attaches
+        // the internal reason, read on this path only (yaadgaar 154).
         let Some(previous_status) = self.previous_status(&mut tx, &reach, &req).await? else {
-            tx.rollback().await.map_err(internal)?;
-            return Err(Status::failed_precondition(UPDATE_REFUSED));
+            return Err(self.refused(tx, scope, &req.id, Verb::Update).await);
         };
 
         // Compare-and-set (D8): the version is in the WHERE, so a concurrent
@@ -250,8 +231,7 @@ impl TaskDb {
             .map_err(internal)?;
 
         if result.rows_affected() == 0 {
-            tx.rollback().await.map_err(internal)?;
-            return Err(Status::failed_precondition(UPDATE_REFUSED));
+            return Err(self.refused(tx, scope, &req.id, Verb::Update).await);
         }
 
         // `previous_status` is part of the recorded response, so `idem::record`
@@ -275,7 +255,8 @@ impl TaskDb {
 
     /// The status the row held before [`TaskDb::update`] displaced it, read
     /// inside that RPC's own transaction. `Ok(None)` is "no row this caller may
-    /// edit at this version", which the caller renders as `UPDATE_REFUSED`.
+    /// edit at this version", which the caller renders through
+    /// [`TaskDb::refused`].
     ///
     /// **READ HERE OR NOT READABLE AT ALL.** `UpdateTaskResponse.previous_status`
     /// promises the status the row held before this write was applied, and the
@@ -379,10 +360,7 @@ impl TaskDb {
             .map_err(internal)?;
 
         if result.rows_affected() == 0 {
-            tx.rollback().await.map_err(internal)?;
-            return Err(Status::failed_precondition(
-                "version mismatch, not the owner, or no such task in this scope",
-            ));
+            return Err(self.refused(tx, scope, &req.id, Verb::Delete).await);
         }
 
         let response = DeleteTaskResponse {};
