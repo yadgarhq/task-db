@@ -30,8 +30,13 @@ fn longest_real() -> String {
     id
 }
 
-/// A TEAM task whose team id is 75 or 96 code points reads back whole, for a
-/// member of that team who does not own it.
+/// A TEAM task whose team id is 75 or 96 code points is stored whole, and a
+/// member of that team who does not own it reads it through the TEAM arm. A
+/// caller whose team is the id's first 64 code points does not: the arm
+/// matches the whole id, never a truncated one.
+///
+/// `GetTask` returns no `meta.team_id` (`rows::COLUMNS` selects none), so the
+/// stored value is read from the column, and the read proves the arm's match.
 #[tokio::test]
 async fn a_team_task_with_the_widest_team_id_round_trips() {
     let w = World::fresh("td_m13_round_trip").await;
@@ -44,9 +49,14 @@ async fn a_team_task_with_the_widest_team_id_round_trips() {
             .read_as(&w.scope_in(P_A, U2, &[team.as_str()]), &id)
             .await
             .expect("a member of the team reads the TEAM task");
-        let meta = seen.meta.expect("meta");
-        assert_eq!(meta.team_id, team, "the team id reads back whole");
-        assert_eq!(meta.visibility, Visibility::Team as i32);
+        assert_eq!(seen.title, "team task");
+
+        let prefix: String = team.chars().take(64).collect();
+        let refused = w
+            .read_as(&w.scope_in(P_A, U2, &[prefix.as_str()]), &id)
+            .await
+            .expect_err("a 64-code-point prefix is another team");
+        assert_eq!(refused.code(), tonic::Code::NotFound, "{refused:?}");
     }
 }
 
