@@ -2241,6 +2241,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonic-types"
+version = "0.14.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f68be3fbf54710917e84ef13628b1ac0fdf106947d95308633c7c3560f770b6"
+dependencies = [
+ "prost",
+ "prost-types",
+ "tonic",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2719,18 +2730,6 @@ dependencies = [
 [[package]]
 name = "yadgar-store"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/store.git?tag=v0.9.3#5834f96ca90027a6a4cadccd1e62a44b0a4fc8e1"
-dependencies = [
- "sha2",
- "sqlx",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "yadgar-store"
-version = "0.1.0"
 source = "git+https://github.com/yadgarhq/store.git?tag=v0.9.7#e4d03c3c97455b129521e5527febc40313720a73"
 dependencies = [
  "sha2",
@@ -2743,14 +2742,14 @@ dependencies = [
 [[package]]
 name = "yadgar-sweep"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/sweep.git?tag=v0.1.6#dbc3f877ac1cf88ce7a71df616781517c12fe552"
+source = "git+https://github.com/yadgarhq/sweep.git?tag=v0.1.10#218e1ba8dcd37b07961291fbaa1eaa458aa50119"
 dependencies = [
  "metrics",
  "sqlx",
  "thiserror",
  "tokio",
  "tracing",
- "yadgar-store 0.1.0 (git+https://github.com/yadgarhq/store.git?tag=v0.9.3)",
+ "yadgar-store",
 ]
 
 [[package]]
@@ -2777,7 +2776,7 @@ dependencies = [
  "uuid",
  "yadgar-dial",
  "yadgar-lifecycle",
- "yadgar-store 0.1.0 (git+https://github.com/yadgarhq/store.git?tag=v0.9.7)",
+ "yadgar-store",
  "yadgar-sweep",
  "yadgar-task-db",
  "yadgar-telemetry",
@@ -2786,7 +2785,7 @@ dependencies = [
 [[package]]
 name = "yadgar-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.2#3c6c2cc77cb3bd836b15f2ab5e9fbca84041e62f"
+source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.7#ba3eda8e60cc7a7966a18254804ef8fc640b889e"
 dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
@@ -2797,6 +2796,7 @@ dependencies = [
  "thiserror",
  "tonic",
  "tonic-prost-build",
+ "tonic-types",
  "tracing",
 ]
 
