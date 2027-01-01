@@ -9,8 +9,8 @@
 //! No RPC promotes a task (D42), so each TEAM test writes the column through
 //! the fixture and reads the task back through the service.
 //!
-//! `updated_at` is NOT asserted: no write path moves the column yet, so a read
-//! does not return it (see `rows::COLUMNS`).
+//! `updated_at` is returned too (yaadgaar #1539): the column is
+//! `ON UPDATE CURRENT_TIMESTAMP`, so an edit moves it.
 
 mod support;
 
@@ -22,9 +22,12 @@ fn meta(task: &yadgar_task_db::pb::yadgar::task::v1::Task) -> &Meta {
     task.meta.as_ref().expect("meta")
 }
 
-/// What the `created_at` column holds, in seconds since the epoch.
-async fn stored_created_s(w: &World, id: &str) -> i64 {
-    sqlx::query("SELECT CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS s FROM task WHERE id = ?")
+/// What a `TIMESTAMP` column holds, in seconds since the epoch.
+async fn stored_s(w: &World, id: &str, column: &str) -> i64 {
+    // AUDIT: `column` is a literal from this file.
+    let sql =
+        format!("SELECT CAST(UNIX_TIMESTAMP({column}) AS SIGNED) AS s FROM task WHERE id = ?");
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_one(&w.pool)
         .await
@@ -39,7 +42,7 @@ async fn stored_created_s(w: &World, id: &str) -> i64 {
 async fn a_private_task_reads_back_private_with_its_authorship() {
     let w = World::fresh("td_read_meta_private").await;
     let id = w.create(P_A, U1, "mine").await;
-    let created = stored_created_s(&w, &id).await;
+    let created = stored_s(&w, &id, "created_at").await;
 
     let got = w.read(P_A, U1, &id).await.expect("read");
     let listed = w.list(P_A, U1).await;
@@ -53,10 +56,9 @@ async fn a_private_task_reads_back_private_with_its_authorship() {
         let at = m.created_at.as_ref().expect("created_at");
         assert_eq!(at.seconds, created, "{m:?}");
         assert_eq!(at.nanos, 0, "{m:?}");
-        assert!(
-            m.updated_at.is_none(),
-            "updated_at is not maintained: {m:?}"
-        );
+        let up = m.updated_at.as_ref().expect("updated_at");
+        assert_eq!(up.seconds, stored_s(&w, &id, "updated_at").await, "{m:?}");
+        assert_eq!(up.nanos, 0, "{m:?}");
     }
 }
 
@@ -111,4 +113,37 @@ async fn an_edit_by_a_teammate_moves_updated_by_only() {
     assert_eq!(m.updated_by, U2, "{m:?}");
     assert_eq!(m.created_by, U1, "{m:?}");
     assert_eq!(m.owner_user_id, U1, "{m:?}");
+}
+
+/// An edit moves `updated_at` past `created_at`, and both reads return it.
+/// Both columns are set an hour back first, so the comparison does not depend
+/// on wall time or on the edit landing in another second.
+#[tokio::test]
+async fn an_edit_moves_updated_at_and_reads_return_it() {
+    let w = World::fresh("td_read_meta_edit_moves").await;
+    let id = w.create(P_A, U1, "before").await;
+    sqlx::query(
+        "UPDATE task SET created_at = TIMESTAMPADD(HOUR, -1, CURRENT_TIMESTAMP),
+                         updated_at = TIMESTAMPADD(HOUR, -1, CURRENT_TIMESTAMP)
+          WHERE id = ?",
+    )
+    .bind(&id)
+    .execute(&w.pool)
+    .await
+    .expect("backdate");
+    let created = stored_s(&w, &id, "created_at").await;
+
+    w.edit_as(&w.scope(P_A, U1), &id, "after")
+        .await
+        .expect("edit");
+
+    let got = w.read(P_A, U1, &id).await.expect("read");
+    let listed = w.list(P_A, U1).await;
+    for task in [&got, &listed[0]] {
+        let m = meta(task);
+        assert_eq!(m.created_at.as_ref().expect("created_at").seconds, created);
+        let up = m.updated_at.as_ref().expect("updated_at").seconds;
+        assert!(up >= created + 3000, "updated_at did not move: {m:?}");
+        assert_eq!(up, stored_s(&w, &id, "updated_at").await, "{m:?}");
+    }
 }
