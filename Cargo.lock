@@ -2729,6 +2729,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "yadgar-store"
+version = "0.1.0"
+source = "git+https://github.com/yadgarhq/store.git?tag=v0.9.7#e4d03c3c97455b129521e5527febc40313720a73"
+dependencies = [
+ "sha2",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "yadgar-sweep"
 version = "0.1.0"
 source = "git+https://github.com/yadgarhq/sweep.git?tag=v0.1.6#dbc3f877ac1cf88ce7a71df616781517c12fe552"
@@ -2738,7 +2750,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "yadgar-store",
+ "yadgar-store 0.1.0 (git+https://github.com/yadgarhq/store.git?tag=v0.9.3)",
 ]
 
 [[package]]
@@ -2765,7 +2777,7 @@ dependencies = [
  "uuid",
  "yadgar-dial",
  "yadgar-lifecycle",
- "yadgar-store",
+ "yadgar-store 0.1.0 (git+https://github.com/yadgarhq/store.git?tag=v0.9.7)",
  "yadgar-sweep",
  "yadgar-task-db",
  "yadgar-telemetry",

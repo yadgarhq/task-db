@@ -26,7 +26,7 @@ description = "The task module's -db twin: the only writer of its store, serving
 # this crate's headroom check used to hard-code. `boot::pool_config` below
 # now reads all four from the environment with no fallback, the same shape
 # every other knob here already takes.
-yadgar-store = { git = "https://github.com/yadgarhq/store.git", tag = "v0.9.3" }
+yadgar-store = { git = "https://github.com/yadgarhq/store.git", tag = "v0.9.7" }
 # In tonic 0.14 prost codegen moved out to tonic-prost; there is no "prost"
 # feature on tonic itself.
 tonic = { version = "0.14", default-features = false, features = [
@@ -127,8 +127,11 @@ yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.2" }
 # the READ COMMITTED batch, the 1213/1205 policy, the metrics and the
 # shutdown; `src/sweep.rs` supplies only the statement and the spec. The
 # crate's own `Cargo.toml` still says 0.1.0 at this tag, so `cargo tree`
-# prints `yadgar-sweep v0.1.0`; the tag is what pins it. It depends on the
-# same `yadgar-store` tag as this crate and on `metrics` 0.25, the facade
+# prints `yadgar-sweep v0.1.0`; the tag is what pins it. It depends on
+# `yadgar-store` v0.9.3, not this crate's v0.9.7 (yaadgaar 274), so the lock
+# holds two store packages until the pin chain releases a sweep on v0.9.7. No
+# store type crosses the sweep API, and `deny.toml` only warns on a duplicate.
+# It also depends on `metrics` 0.25, the facade
 # `yadgar-telemetry` v0.3.0 installs the Prometheus recorder on. v0.1.2 was on
 # 0.24, whose counters reached no recorder (yaadgaar #1221).
 yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.6" }
