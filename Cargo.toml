@@ -128,9 +128,10 @@ yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.7" }
 # shutdown; `src/sweep.rs` supplies only the statement and the spec. The
 # crate's own `Cargo.toml` still says 0.1.0 at this tag, so `cargo tree`
 # prints `yadgar-sweep v0.1.0`; the tag is what pins it. It depends on
-# `yadgar-store` v0.9.3, not this crate's v0.9.7 (yaadgaar 274), so the lock
-# holds two store packages until the pin chain releases a sweep on v0.9.7. No
-# store type crosses the sweep API, and `deny.toml` only warns on a duplicate.
+# `yadgar-store` v0.9.7, the tag this crate pins, so the lock holds one store
+# package (`cargo tree -i yadgar-store`; yaadgaar 274). Keep the two equal: a
+# store bump here without a sweep on the same tag brings back a second store
+# package, and `deny.toml` only warns on a duplicate.
 # It also depends on `metrics` 0.25, the facade
 # `yadgar-telemetry` v0.3.0 installs the Prometheus recorder on. v0.1.2 was on
 # 0.24, whose counters reached no recorder (yaadgaar #1221).
