@@ -84,7 +84,7 @@ async fn migration_9_applies_when_every_row_holds_an_id() {
     w.seed_row(P_B, U1, 1, Visibility::Org as i8, "").await;
     seed_counter(&w, P_B, 1).await;
 
-    assert_eq!(w.migrate_to_head().await, 13);
+    assert_eq!(w.migrate_to_head().await, 14);
 
     let refused = sqlx::query("INSERT INTO task_counter (project_id, next_number) VALUES (?, 1)")
         .bind(NAME)
@@ -143,7 +143,7 @@ async fn migration_9_applies_on_the_next_boot_once_the_rows_are_rewritten() {
         .await
         .expect("the cut-over rewrite");
 
-    assert_eq!(apply(&w).await.expect("the retry applies"), 13);
+    assert_eq!(apply(&w).await.expect("the retry applies"), 14);
 }
 
 /// The binary itself: against a database holding a name it exits non-zero,

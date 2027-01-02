@@ -139,7 +139,7 @@ async fn migration_12_keeps_the_rows_and_the_constraints() {
         .await
         .expect("seed counters");
 
-    assert_eq!(w.migrate_to_head().await, 13);
+    assert_eq!(w.migrate_to_head().await, 14);
 
     for id in [&a, &b] {
         assert!(support::row_exists(&w.pool, id).await, "{id} survives");
