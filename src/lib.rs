@@ -32,6 +32,14 @@ pub mod pb {
                 tonic::include_proto!("yadgar.common.v1");
             }
         }
+        // `task.proto` imports `tag.proto` for `TagIdSet` (proto v23.0.0,
+        // yaadgaar #1097), so prost emits this package and the task module's
+        // generated code names it. This crate serves no tag RPC.
+        pub mod tag {
+            pub mod v1 {
+                tonic::include_proto!("yadgar.tag.v1");
+            }
+        }
         pub mod task {
             pub mod v1 {
                 tonic::include_proto!("yadgar.task.v1");

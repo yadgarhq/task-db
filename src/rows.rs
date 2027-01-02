@@ -60,5 +60,8 @@ pub fn row_to_task(row: &sqlx::mysql::MySqlRow) -> Result<Task, Status> {
         status: row.try_get::<i8, _>("status").map_err(internal)? as i32,
         tags: strings("tags")?,
         links: strings("links")?,
+        // In the child table `task_tag_ids`, not in this row: the read path
+        // fills a whole page with one statement (`tag_ids::fill`).
+        tag_ids: Vec::new(),
     })
 }

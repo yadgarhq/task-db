@@ -165,6 +165,7 @@ async fn a_title_of_128_code_points_reads_back_whole() {
             statuses: vec![],
             page_size: 0,
             page_token: String::new(),
+            require_tags: vec![],
         }))
         .await
         .expect("list")
