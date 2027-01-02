@@ -2698,7 +2698,7 @@ dependencies = [
 [[package]]
 name = "yadgar-dial"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.7#5bbb64b4c5e12206c400c52742c0c0ebceae1450"
+source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.8#d4c37a3626dbc480c4562aa627100e9d6139531a"
 dependencies = [
  "metrics",
  "rustls",
@@ -2740,17 +2740,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "yadgar-store"
+version = "0.1.0"
+source = "git+https://github.com/yadgarhq/store.git?tag=v0.9.8#d98b8f17d5c2f07de6c9a5882cfb3d1563ae8186"
+dependencies = [
+ "sha2",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "yadgar-sweep"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/sweep.git?tag=v0.1.11#efbbf289f2cb1e4fab3bf00cab3ddb4bee30a0e3"
+source = "git+https://github.com/yadgarhq/sweep.git?tag=v0.1.12#89dbaefd412febd18457332d7340192da7b37c03"
 dependencies = [
  "metrics",
  "sqlx",
  "thiserror",
  "tokio",
  "tracing",
- "yadgar-store",
- "yadgar-telemetry",
+ "yadgar-store 0.1.0 (git+https://github.com/yadgarhq/store.git?tag=v0.9.7)",
+ "yadgar-telemetry 0.1.0 (git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.8)",
 ]
 
 [[package]]
@@ -2777,10 +2789,28 @@ dependencies = [
  "uuid",
  "yadgar-dial",
  "yadgar-lifecycle",
- "yadgar-store",
+ "yadgar-store 0.1.0 (git+https://github.com/yadgarhq/store.git?tag=v0.9.8)",
  "yadgar-sweep",
  "yadgar-task-db",
- "yadgar-telemetry",
+ "yadgar-telemetry 0.1.0 (git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.11)",
+]
+
+[[package]]
+name = "yadgar-telemetry"
+version = "0.1.0"
+source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.11#c96770937244e5c8b558865b12d06e0c6ce99ddf"
+dependencies = [
+ "metrics",
+ "metrics-exporter-prometheus",
+ "prost",
+ "prost-types",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tonic",
+ "tonic-prost-build",
+ "tonic-types",
+ "tracing",
 ]
 
 [[package]]
@@ -2795,9 +2825,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "tonic",
  "tonic-prost-build",
- "tonic-types",
  "tracing",
 ]
 
