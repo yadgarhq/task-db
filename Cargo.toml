@@ -48,7 +48,7 @@ tonic-prost = "0.14"
 prost = "0.14"
 prost-types = "0.14"
 # The shared instrumentation seam (D67), pinned by release tag like every in-org crate.
-yadgar-telemetry = { git = "https://github.com/yadgarhq/telemetry.git", tag = "v0.3.7", features = ["grpc"] }
+yadgar-telemetry = { git = "https://github.com/yadgarhq/telemetry.git", tag = "v0.3.8", features = ["grpc"] }
 # WHICH SIGNALS END THIS PROCESS, decided once for the estate rather than once
 # per repository (ADR-0526's pin, D19's rule). `boot::shutdown` was the fifth
 # copy of one function and the only one that did not match the other four, which
@@ -135,7 +135,7 @@ yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.7" }
 # It also depends on `metrics` 0.25, the facade
 # `yadgar-telemetry` v0.3.0 installs the Prometheus recorder on. v0.1.2 was on
 # 0.24, whose counters reached no recorder (yaadgaar #1221).
-yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.10" }
+yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.11" }
 
 [features]
 # Test-only surface: one queue of engine errors an RPC transaction answers
@@ -163,7 +163,7 @@ rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"]
 # `yadgar-sweep`'s `Hooks` (hold a batch open, answer 1213 or 1205) and this
 # crate's own injection queue. Never in the shipped tree.
 yadgar-task-db = { path = ".", features = ["test-support"] }
-yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.10", features = ["test-support"] }
+yadgar-sweep = { git = "https://github.com/yadgarhq/sweep.git", tag = "v0.1.11", features = ["test-support"] }
 # A recorder to read the sweep's counters back. MUST resolve against
 # metrics 0.25, the facade `yadgar-sweep` and `yadgar-telemetry` share.
 metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
