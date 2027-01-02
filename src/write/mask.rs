@@ -22,15 +22,19 @@ pub(super) enum Field {
     Status,
     Tags,
     Links,
+    /// `Task.tag_ids` (proto v23.0.0): rows of `task_tag_ids`, not a column
+    /// of `task`, so the update writes it apart from the `SET` list.
+    TagIds,
 }
 
 impl Field {
-    const ALL: [Field; 5] = [
+    const ALL: [Field; 6] = [
         Field::Title,
         Field::Body,
         Field::Status,
         Field::Tags,
         Field::Links,
+        Field::TagIds,
     ];
 
     /// What an update wrote before masks were honoured and before `tags` and
@@ -45,7 +49,13 @@ impl Field {
             Field::Status => "status",
             Field::Tags => "tags",
             Field::Links => "links",
+            Field::TagIds => "tag_ids",
         }
+    }
+
+    /// Whether the field is a column of `task`, written in the update's `SET`.
+    pub(super) fn is_column(self) -> bool {
+        self != Field::TagIds
     }
 
     fn named(path: &str) -> Option<Field> {
@@ -63,6 +73,8 @@ impl Field {
             Field::Status => query.bind(task.status as i8),
             Field::Tags => query.bind(Json(&task.tags)),
             Field::Links => query.bind(Json(&task.links)),
+            // Not a column: nothing to bind (see `is_column`).
+            Field::TagIds => query,
         }
     }
 }

@@ -48,6 +48,7 @@ fn all() -> Vec<Migration> {
         task_deleted_index(),
         exact_ids_and_claim_keys(),
         team_id_at_most_96(),
+        task_tag_ids(),
     ]
 }
 
@@ -447,6 +448,47 @@ fn team_id_at_most_96() -> Migration {
         sql: "ALTER TABLE task
                   MODIFY team_id VARCHAR(96) CHARACTER SET utf8mb4
                                  COLLATE utf8mb4_nopad_bin NOT NULL DEFAULT ''"
+            .into(),
+    }
+}
+
+/// `Task.tag_ids` (proto v23.0.0, ADR-1796, ADR-1799, yaadgaar #1097 stage 2):
+/// one row per id, `ord` its position in the list the writer sent.
+///
+/// **A CHILD TABLE, AS MIGRATION 2 SAID.** Migration 2 kept `tags` as JSON
+/// because nothing queried by a tag, and said the day a tag filter appears
+/// this becomes a child table. `ListTasksRequest.require_tags` is that filter:
+/// `ix_task_tag_ids_tag` serves its `EXISTS`, and the primary key serves the
+/// per-page read and the per-task replace. The legacy `tags` column stays as
+/// it is; a later major drops it (the plan's stage 6).
+///
+/// **`task_id` RESTATES `task.id` EXACTLY** as migration 12 left it:
+/// `VARCHAR(96)`, `utf8mb4`, `utf8mb4_nopad_bin`. A foreign key needs the same
+/// type, and the same collation keeps the join byte-exact (ADR-1808).
+/// `tag_id` is `yadgar:tag:` plus a canonical UUID: 47 characters.
+///
+/// **ON DELETE CASCADE**, so the tombstone erase (migration 11's index), which
+/// deletes `task` rows, removes their ids in the same statement.
+///
+/// **ONE `CREATE TABLE`, CLASS A** of the argocd migration gate (E4,
+/// ADR-1099): a new table, so its keys and its foreign key touch no existing
+/// row. `IF NOT EXISTS`, because DDL is not transactional: a boot that creates
+/// the table and stops before the ledger records 14 applies this again.
+fn task_tag_ids() -> Migration {
+    Migration {
+        version: 14,
+        name: "task_tag_ids".into(),
+        sql: "CREATE TABLE IF NOT EXISTS task_tag_ids (
+                  task_id VARCHAR(96) CHARACTER SET utf8mb4
+                          COLLATE utf8mb4_nopad_bin NOT NULL,
+                  ord     SMALLINT    NOT NULL,
+                  tag_id  VARCHAR(47) CHARACTER SET utf8mb4
+                          COLLATE utf8mb4_nopad_bin NOT NULL,
+                  PRIMARY KEY (task_id, tag_id),
+                  KEY ix_task_tag_ids_tag (tag_id, task_id),
+                  CONSTRAINT fk_task_tag_ids_task FOREIGN KEY (task_id)
+                      REFERENCES task (id) ON DELETE CASCADE
+              ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
             .into(),
     }
 }

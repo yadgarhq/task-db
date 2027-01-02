@@ -16,6 +16,7 @@ pub mod service;
 pub mod setting;
 mod sql;
 pub mod sweep;
+mod tag_ids;
 pub mod txn;
 mod write;
 

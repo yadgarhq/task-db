@@ -7,6 +7,7 @@ use crate::pb::yadgar::task::v1::*;
 use crate::rows::{row_to_task, COLUMNS};
 use crate::service::TaskDb;
 use crate::sql::{internal, scope_of, Reach};
+use crate::tag_ids::{self, Filter};
 use crate::txn;
 
 /// D56 bounds reads: an unbounded page is how one caller takes the whole table.
@@ -27,6 +28,9 @@ impl TaskDb {
     ) -> Result<GetTaskResponse, Status> {
         let scope = scope_of(&req.scope)?;
         let reach = Reach::read(scope)?;
+        // One connection for the row and then its `tag_ids`, taken in each arm
+        // after the arm's own refusals, as before `tag_ids` existed.
+        let mut held: txn::Held;
 
         // Scope is part of the WHERE, not a check after the fact. A row the
         // caller may not see must not be fetched and then filtered — the
@@ -42,7 +46,7 @@ impl TaskDb {
                       WHERE id = ? AND deleted_at IS NULL AND {}",
                     clause.sql()
                 );
-                let mut held = txn::acquire(&self.pool, deadline).await?;
+                held = txn::acquire(&self.pool, deadline).await?;
                 // AUDIT: the interpolation is this module's own predicate; every
                 // caller value is a bound parameter.
                 clause
@@ -63,7 +67,7 @@ impl TaskDb {
                       WHERE number = ? AND deleted_at IS NULL AND project_id = ? AND {}",
                     clause.sql()
                 );
-                let mut held = txn::acquire(&self.pool, deadline).await?;
+                held = txn::acquire(&self.pool, deadline).await?;
                 // AUDIT: as above.
                 clause
                     .bind(
@@ -81,9 +85,10 @@ impl TaskDb {
         .map_err(internal)?
         .ok_or_else(|| Status::not_found("no such task in this scope"))?;
 
-        Ok(GetTaskResponse {
-            task: Some(row_to_task(&row)?),
-        })
+        let mut task = [row_to_task(&row)?];
+        tag_ids::fill(held.conn(), &mut task).await?;
+        let [task] = task;
+        Ok(GetTaskResponse { task: Some(task) })
     }
 
     pub(crate) async fn list(
@@ -95,6 +100,12 @@ impl TaskDb {
         let reach = Reach::read(scope)?;
         let limit = page_size(req.page_size);
         let statuses = statuses(&req.statuses)?;
+        let tags = tag_ids::filter(&req.require_tags)?;
+        if let Filter::Nothing = tags {
+            // A set with no ids matches nothing (task.proto), so no statement
+            // runs and no row is fetched.
+            return Ok(ListTasksResponse::default());
+        }
 
         // A READ, so ADR-0522 applies here exactly as it does to `GetTask`. A
         // setting honoured on one read verb and not the other is a caller who
@@ -108,6 +119,7 @@ impl TaskDb {
             let holes = vec!["?"; statuses.len()].join(", ");
             sql.push_str(&format!(" AND status IN ({holes})"));
         }
+        sql.push_str(&tags.sql());
         if !req.page_token.is_empty() {
             // Keyset, not OFFSET. The id is a UUIDv7 URN, so it is already the
             // sort key and a page boundary is a value rather than a count —
@@ -133,6 +145,7 @@ impl TaskDb {
         for status in &statuses {
             query = query.bind(status);
         }
+        query = tags.bind(query);
         if !req.page_token.is_empty() {
             query = query.bind(&req.page_token);
         }
@@ -145,10 +158,11 @@ impl TaskDb {
 
         let more = rows.len() > limit as usize;
         rows.truncate(limit as usize);
-        let tasks = rows
+        let mut tasks = rows
             .iter()
             .map(row_to_task)
             .collect::<Result<Vec<_>, _>>()?;
+        tag_ids::fill(held.conn(), &mut tasks).await?;
 
         let next_page_token = match tasks.last() {
             Some(last) if more => last.meta.as_ref().map(|m| m.id.clone()).unwrap_or_default(),

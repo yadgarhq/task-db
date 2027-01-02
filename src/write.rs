@@ -13,7 +13,7 @@ use crate::pb::yadgar::common::v1::{Meta, Scope, Visibility};
 use crate::pb::yadgar::task::v1::*;
 use crate::service::TaskDb;
 use crate::sql::{internal, scope_of, Reach};
-use crate::txn;
+use crate::{tag_ids, txn};
 
 // TWO VOCABULARIES IN FILES OF THEIR OWN, because this file crossed the shared
 // 500-line ceiling. Neither is a step of an RPC: `payload` is what D9's
@@ -26,7 +26,7 @@ mod payload;
 // only, and the two refusal messages (yaadgaar 154).
 mod refusal;
 
-use mask::fields_of;
+use mask::{fields_of, Field};
 use payload::Payload;
 use refusal::Verb;
 
@@ -42,6 +42,7 @@ impl TaskDb {
             .as_ref()
             .ok_or_else(|| Status::invalid_argument("task is required"))?;
         assigned_by_the_module(task.meta.as_ref())?;
+        tag_ids::check_write("task.tag_ids", &task.tag_ids)?;
 
         let mut held = txn::acquire(&self.pool, deadline).await?;
         let mut tx = held.begin().await?;
@@ -65,6 +66,7 @@ impl TaskDb {
         let id = format!("yadgar:task:{}", uuid::Uuid::now_v7());
         let number = self.allocate_number(&mut tx, &scope.project_id).await?;
         insert(&mut tx, &id, scope, number, task).await?;
+        tag_ids::insert(&mut tx, &id, &task.tag_ids).await?;
 
         let response = CreateTaskResponse {
             meta: Some(Meta {
@@ -161,6 +163,11 @@ impl TaskDb {
             .ok_or_else(|| Status::invalid_argument("task is required"))?;
         assigned_by_the_module(task.meta.as_ref())?;
         let fields = fields_of(req.update_mask.as_ref())?;
+        // Checked only when the mask names it: an update that does not write
+        // `tag_ids` neither stores nor judges what the field holds.
+        if fields.contains(&Field::TagIds) {
+            tag_ids::check_write("task.tag_ids", &task.tag_ids)?;
+        }
         let caller = idem::caller_fingerprint(&req.caller_fingerprint)?;
         let reach = Reach::of(scope);
 
@@ -203,13 +210,15 @@ impl TaskDb {
         // overwriting. The D12 ladder is in the same WHERE, so a record the
         // caller may not see is also one it cannot edit — UpdateTask had no
         // owner check at all while DeleteTask did.
+        // `tag_ids` is rows of `task_tag_ids`, written after this statement
+        // matched; a mask naming only it still moves the version.
         let sets = fields
             .iter()
-            .map(|f| format!("{} = ?", f.column()))
-            .collect::<Vec<_>>()
-            .join(", ");
+            .filter(|f| f.is_column())
+            .map(|f| format!("{} = ?, ", f.column()))
+            .collect::<String>();
         let sql = format!(
-            "UPDATE task SET {sets}, version = version + 1, updated_by = ?
+            "UPDATE task SET {sets}version = version + 1, updated_by = ?
               WHERE id = ? AND version = ? AND deleted_at IS NULL AND {}",
             reach.predicate()
         );
@@ -217,7 +226,7 @@ impl TaskDb {
         // AUDIT: the interpolations are this module's own column names and
         // predicate; every caller value is a bound parameter.
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for field in &fields {
+        for field in fields.iter().filter(|f| f.is_column()) {
             query = field.bind(query, task);
         }
         let query = query
@@ -232,6 +241,9 @@ impl TaskDb {
 
         if result.rows_affected() == 0 {
             return Err(self.refused(tx, scope, &req.id, Verb::Update).await);
+        }
+        if fields.contains(&Field::TagIds) {
+            tag_ids::replace(&mut tx, &req.id, &task.tag_ids).await?;
         }
 
         // `previous_status` is part of the recorded response, so `idem::record`
@@ -426,7 +438,7 @@ async fn insert(
 /// **Called from EVERY write path, and `update` did not call it.** The argument
 /// above is about the ANSWER, not about the column, so it does not stop at
 /// create: an update carrying a `Meta` reaches no column either — `Field::ALL`
-/// is title, body, status, tags and links — and was told OK just the same. The
+/// is title, body, status, tags, links and tag_ids — and was told OK just the same. The
 /// exposure was never the data; it was a request discarded behind a success.
 /// Reading this guard as create-only is what let the update path keep the defect
 /// the create path had already fixed.
