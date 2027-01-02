@@ -74,10 +74,10 @@ async fn task_tag_ids_has_the_planned_shape() {
     assert_eq!(
         keys,
         vec![
-            ("PRIMARY".into(), "task_id".into(), 1),
-            ("PRIMARY".into(), "tag_id".into(), 2),
             ("ix_task_tag_ids_tag".into(), "tag_id".into(), 1),
             ("ix_task_tag_ids_tag".into(), "task_id".into(), 2),
+            ("PRIMARY".into(), "task_id".into(), 1),
+            ("PRIMARY".into(), "tag_id".into(), 2),
         ]
     );
 
