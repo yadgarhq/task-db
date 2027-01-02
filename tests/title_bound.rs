@@ -99,7 +99,7 @@ async fn migration_7_admits_a_database_whose_titles_are_at_most_128_code_points(
     let w = World::fresh_at("td_title_admit", 6).await;
     let id = seed_titled(&w, 1, &persian(128)).await;
 
-    assert_eq!(w.migrate_to_head().await, 13);
+    assert_eq!(w.migrate_to_head().await, 14);
     assert_eq!(stored_title(&w, &id).await, persian(128));
 }
 
@@ -165,6 +165,7 @@ async fn a_title_of_128_code_points_reads_back_whole() {
             statuses: vec![],
             page_size: 0,
             page_token: String::new(),
+            require_tags: vec![],
         }))
         .await
         .expect("list")

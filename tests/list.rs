@@ -19,6 +19,7 @@ async fn page(w: &World, statuses: Vec<i32>, page_size: i32, token: &str) -> Lis
         statuses,
         page_size,
         page_token: token.into(),
+        require_tags: vec![],
     }))
     .await
     .expect("list")
@@ -94,6 +95,7 @@ async fn an_unknown_status_is_refused_rather_than_matching_nothing() {
             statuses: vec![99],
             page_size: 0,
             page_token: String::new(),
+            require_tags: vec![],
         }))
         .await
         .expect_err("99 is not a TaskStatus");

@@ -607,6 +607,7 @@ async fn a_list_carrying_no_setting_is_refused_rather_than_answered() {
                 statuses: vec![],
                 page_size: 0,
                 page_token: String::new(),
+                require_tags: vec![],
             },
         ))
         .await

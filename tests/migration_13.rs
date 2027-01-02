@@ -97,7 +97,7 @@ async fn migration_13_keeps_the_rows_and_widens_the_column() {
     let kept = w.seed_row(P_A, U1, 1, Visibility::Team as i8, &old).await;
     let private = w.seed_row(P_A, U1, 2, Visibility::Private as i8, "").await;
 
-    assert_eq!(w.migrate_to_head().await, 13);
+    assert_eq!(w.migrate_to_head().await, 14);
 
     assert_eq!(w.stored_team(&kept).await, old, "the old team id is kept");
     assert_eq!(
